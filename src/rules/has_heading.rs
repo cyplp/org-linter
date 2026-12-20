@@ -1,5 +1,5 @@
 use crate::{document::Document, violation::Violation};
-use super::{Rule, heading_level};
+use super::{Rule, heading_levels};
 
 /// ORG010 – Every org file must contain at least one heading.
 pub struct HasHeading;
@@ -12,7 +12,7 @@ impl Rule for HasHeading {
         if doc.lines.is_empty() {
             return vec![];
         }
-        if doc.lines.iter().any(|line| heading_level(line).is_some()) {
+        if heading_levels(doc).iter().any(Option::is_some) {
             return vec![];
         }
         vec![Violation::file_level(self.id(), "File contains no headings")]
@@ -67,5 +67,12 @@ mod tests {
     fn plain_text_only_flagged() {
         let document = doc("just some text\nno heading here\n");
         assert_eq!(HasHeading.check(&document).len(), 1);
+    }
+
+    #[test]
+    fn heading_in_src_block_does_not_count() {
+        let document = doc("#+BEGIN_SRC org\n* H\n#+END_SRC\n");
+        let expected = vec![Violation::file_level("ORG010", "File contains no headings")];
+        assert_eq!(HasHeading.check(&document), expected);
     }
 }

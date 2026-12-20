@@ -1,5 +1,5 @@
 use crate::{document::Document, violation::Violation};
-use super::{Rule, heading_level};
+use super::{Rule, heading_levels};
 
 /// ORG001 – Heading levels must increment by at most one at a time.
 pub struct HeadingIncrement;
@@ -12,8 +12,8 @@ impl Rule for HeadingIncrement {
         let mut violations = Vec::new();
         let mut prev_level: Option<usize> = None;
 
-        for (line_idx, line) in doc.lines.iter().enumerate() {
-            if let Some(level) = heading_level(line) {
+        for (line_idx, heading) in heading_levels(doc).into_iter().enumerate() {
+            if let Some(level) = heading {
                 if let Some(prev) = prev_level {
                     if level > prev + 1 {
                         violations.push(Violation::new(
@@ -58,5 +58,11 @@ mod tests {
     fn going_back_is_ok() {
         let document = doc("* A\n** B\n*** C\n* D\n");
         assert!(HeadingIncrement.check(&document).is_empty());
+    }
+
+    #[test]
+    fn ignores_headings_in_src_block() {
+        let document = doc("* A\n#+BEGIN_SRC org\n*** deep\n#+END_SRC\n");
+        assert_eq!(HeadingIncrement.check(&document), vec![]);
     }
 }

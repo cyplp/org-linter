@@ -1,5 +1,5 @@
 use crate::{document::Document, violation::Violation};
-use super::{Rule, heading_level};
+use super::{Rule, heading_level, heading_levels};
 
 /// ORG006 – Headings must be preceded and followed by a blank line
 /// (except at the very start/end of the file).
@@ -58,8 +58,8 @@ impl Rule for HeadingBlankLines {
         let mut violations = Vec::new();
         let lines = &doc.lines;
 
-        for (line_idx, line) in lines.iter().enumerate() {
-            if heading_level(line).is_none() {
+        for (line_idx, heading) in heading_levels(doc).into_iter().enumerate() {
+            if heading.is_none() {
                 continue;
             }
 
@@ -173,5 +173,11 @@ mod tests {
     fn consecutive_headings_ok() {
         let document = doc("* A\n** B\n*** C\n");
         assert!(HeadingBlankLines.check(&document).is_empty());
+    }
+
+    #[test]
+    fn ignores_headings_in_src_block() {
+        let document = doc("* H\n\n#+begin_src org\n* not a heading\n#+end_src\n");
+        assert_eq!(HeadingBlankLines.check(&document), vec![]);
     }
 }

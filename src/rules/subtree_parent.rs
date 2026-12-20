@@ -1,5 +1,5 @@
 use crate::{document::Document, violation::Violation};
-use super::{Rule, heading_level};
+use super::{Rule, heading_levels};
 
 /// ORG011 – Every heading of level N must have a direct parent heading of level N-1.
 ///
@@ -20,8 +20,8 @@ impl Rule for SubtreeParent {
         // Stack of heading levels representing the current ancestor chain.
         let mut stack: Vec<usize> = Vec::new();
 
-        for (line_idx, line) in doc.lines.iter().enumerate() {
-            let Some(level) = heading_level(line) else { continue };
+        for (line_idx, heading) in heading_levels(doc).into_iter().enumerate() {
+            let Some(level) = heading else { continue };
 
             // Pop all siblings and deeper headings so the top of the stack
             // becomes the direct parent candidate.
@@ -120,5 +120,11 @@ mod tests {
     fn single_top_level_heading_ok() {
         let document = doc("* Title\n");
         assert!(SubtreeParent.check(&document).is_empty());
+    }
+
+    #[test]
+    fn ignores_headings_in_src_block() {
+        let document = doc("* A\n#+BEGIN_SRC org\n*** deep\n#+END_SRC\n");
+        assert_eq!(SubtreeParent.check(&document), vec![]);
     }
 }

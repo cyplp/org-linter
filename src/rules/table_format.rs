@@ -18,13 +18,17 @@ fn parse_cells(line: &str) -> Vec<String> {
     inner.split('|').map(|cell_text| cell_text.to_string()).collect()
 }
 
-fn collect_table_blocks(lines: &[String]) -> Vec<Range<usize>> {
+fn collect_table_blocks(doc: &Document) -> Vec<Range<usize>> {
+    let lines = &doc.lines;
+    let verbatim_flags = doc.verbatim_line_flags();
+    let is_org_table_row = |idx: usize| !verbatim_flags[idx] && is_table_row(&lines[idx]);
+
     let mut blocks = Vec::new();
     let mut idx = 0;
     while idx < lines.len() {
-        if is_table_row(&lines[idx]) {
+        if is_org_table_row(idx) {
             let start = idx;
-            while idx < lines.len() && is_table_row(&lines[idx]) { idx += 1; }
+            while idx < lines.len() && is_org_table_row(idx) { idx += 1; }
             blocks.push(start..idx);
         } else {
             idx += 1;
@@ -73,7 +77,7 @@ impl Rule for TableFormat {
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
         let mut violations = Vec::new();
-        for block in collect_table_blocks(&doc.lines) {
+        for block in collect_table_blocks(doc) {
             let widths = compute_col_widths(&doc.lines, &block);
             if widths.is_empty() { continue; }
             for line_idx in block {
@@ -109,7 +113,7 @@ impl Rule for TableFormat {
 
 impl Fixable for TableFormat {
     fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
-        let blocks = collect_table_blocks(&doc.lines);
+        let blocks = collect_table_blocks(doc);
         let mut count = 0;
         for block in blocks {
             let widths = compute_col_widths(&doc.lines, &block);
@@ -244,6 +248,15 @@ mod tests {
         let document = doc("* Heading\n\nSome text here.\n\n** Subsection\n");
         assert!(TableFormat.check(&document).is_empty());
         let mut document = document;
+        assert_eq!(TableFormat.fix(&mut document, &NoqaMap::default()), 0);
+    }
+
+    #[test]
+    fn ignores_pipes_in_src_block() {
+        let content = "#+BEGIN_SRC sh\n|cat file|\n#+END_SRC\n";
+        let mut document = doc(content);
+
+        assert_eq!(TableFormat.check(&document), vec![]);
         assert_eq!(TableFormat.fix(&mut document, &NoqaMap::default()), 0);
     }
 }

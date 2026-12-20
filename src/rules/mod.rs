@@ -99,6 +99,18 @@ impl_fixable_rule!(FileEndsNewline);
 impl_fixable_rule!(TableFormat);
 impl_fixable_rule!(BareUrl);
 
+/// Heading level of each line, `None` for non-heading lines.
+///
+/// A `*` line inside a verbatim block (e.g. an Org snippet in a source
+/// block) is not a heading of the document.
+pub fn heading_levels(doc: &Document) -> Vec<Option<usize>> {
+    doc.lines
+        .iter()
+        .zip(doc.verbatim_line_flags())
+        .map(|(line, is_verbatim)| if is_verbatim { None } else { heading_level(line) })
+        .collect()
+}
+
 pub fn heading_level(line: &str) -> Option<usize> {
     if line.starts_with('*') {
         let level = line.chars().take_while(|&ch| ch == '*').count();

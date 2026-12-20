@@ -2,35 +2,6 @@ use crate::{document::Document, noqa::NoqaMap, violation::Violation};
 use super::{Rule, Fixable};
 use std::time::Duration;
 
-fn is_in_code_block(doc_lines: &[String], line_idx: usize) -> bool {
-    let mut in_block = false;
-    for (index, line) in doc_lines.iter().enumerate() {
-        if index > line_idx { break; }
-        let trimmed = line.trim().to_uppercase();
-        if trimmed.starts_with("#+BEGIN_SRC") || trimmed.starts_with("#+BEGIN_EXAMPLE") {
-            in_block = true;
-        } else if trimmed.starts_with("#+END_SRC") || trimmed.starts_with("#+END_EXAMPLE") {
-            in_block = false;
-        }
-    }
-    in_block
-}
-
-fn compute_code_block_flags(doc_lines: &[String]) -> Vec<bool> {
-    let mut flags = vec![false; doc_lines.len()];
-    let mut in_block = false;
-    for (index, line) in doc_lines.iter().enumerate() {
-        let trimmed = line.trim().to_uppercase();
-        if trimmed.starts_with("#+BEGIN_SRC") || trimmed.starts_with("#+BEGIN_EXAMPLE") {
-            in_block = true;
-        } else if trimmed.starts_with("#+END_SRC") || trimmed.starts_with("#+END_EXAMPLE") {
-            in_block = false;
-        }
-        flags[index] = in_block;
-    }
-    flags
-}
-
 fn url_end(text: &str) -> usize {
     text.find(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | '>' | '<' | ')' | ',' | ']'))
         .unwrap_or(text.len())
@@ -139,8 +110,9 @@ impl Rule for BareUrl {
     fn description(&self) -> &str { "HTTP/HTTPS URLs must be wrapped in org-mode markup links" }
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
+        let verbatim_flags = doc.verbatim_line_flags();
         doc.lines.iter().enumerate().flat_map(|(line_idx, line)| {
-            if is_in_code_block(&doc.lines, line_idx) {
+            if verbatim_flags[line_idx] {
                 return vec![];
             }
             bare_url_ranges(line).into_iter().map(move |(start, end)| {
@@ -157,10 +129,10 @@ impl Fixable for BareUrl {
         let mut cache = std::collections::HashMap::new();
         let mut count = 0;
 
-        let in_code_block: Vec<bool> = compute_code_block_flags(&doc.lines);
+        let verbatim_flags = doc.verbatim_line_flags();
 
         for (line_idx, line) in doc.lines.iter_mut().enumerate() {
-            if in_code_block.get(line_idx).copied().unwrap_or(false) { continue; }
+            if verbatim_flags[line_idx] { continue; }
             if noqa.is_disabled(self.id(), Some(line_idx + 1)) { continue; }
             if bare_url_ranges(line).is_empty() { continue; }
             let fixed = fix_line(line, &client, timeout, &mut cache);

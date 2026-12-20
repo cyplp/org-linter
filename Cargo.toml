@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "A markdownlint-style linter for org-mode files"
 authors = ["Cyprien Le Pannérer <cyplp@free.fr"]
+license = "MIT"
 
 [[bin]]
 name = "org-linter"

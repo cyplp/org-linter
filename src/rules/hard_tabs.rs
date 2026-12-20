@@ -1,4 +1,4 @@
-use crate::{document::Document, violation::Violation};
+use crate::{document::Document, noqa::NoqaMap, violation::Violation};
 use super::{Rule, Fixable};
 
 /// ORG003 – No hard tab characters.
@@ -19,10 +19,10 @@ impl Rule for HardTabs {
 }
 
 impl Fixable for HardTabs {
-    fn fix(&self, doc: &mut Document) -> usize {
+    fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
         let mut count = 0;
-        for line in &mut doc.lines {
-            if line.contains('\t') {
+        for (line_idx, line) in doc.lines.iter_mut().enumerate() {
+            if line.contains('\t') && !noqa.is_disabled(self.id(), Some(line_idx + 1)) {
                 *line = line.replace('\t', "    ");
                 count += 1;
             }
@@ -55,7 +55,7 @@ mod tests {
     #[test]
     fn fix_replaces_tabs() {
         let mut document = doc("\tindented\n");
-        HardTabs.fix(&mut document);
+        HardTabs.fix(&mut document, &NoqaMap::default());
         assert!(!document.lines[0].contains('\t'));
         assert!(document.lines[0].starts_with("    "));
     }

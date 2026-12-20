@@ -1,4 +1,4 @@
-use crate::{document::Document, violation::Violation};
+use crate::{document::Document, noqa::NoqaMap, violation::Violation};
 use super::{Rule, Fixable};
 
 /// ORG009 – Files should end with exactly one newline.
@@ -26,8 +26,8 @@ impl Rule for FileEndsNewline {
 }
 
 impl Fixable for FileEndsNewline {
-    fn fix(&self, doc: &mut Document) -> usize {
-        if doc.content.is_empty() {
+    fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
+        if doc.content.is_empty() || noqa.is_disabled(self.id(), None) {
             return 0;
         }
         let trimmed = doc.content.trim_end_matches('\n').to_string();
@@ -73,14 +73,14 @@ mod tests {
     #[test]
     fn fix_adds_newline() {
         let mut document = doc("* Heading");
-        FileEndsNewline.fix(&mut document);
+        FileEndsNewline.fix(&mut document, &NoqaMap::default());
         assert!(FileEndsNewline.check(&document).is_empty());
     }
 
     #[test]
     fn fix_removes_extra_newlines() {
         let mut document = doc("* Heading\n\n\n");
-        FileEndsNewline.fix(&mut document);
+        FileEndsNewline.fix(&mut document, &NoqaMap::default());
         assert!(FileEndsNewline.check(&document).is_empty());
     }
 }

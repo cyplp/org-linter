@@ -1,4 +1,4 @@
-use crate::{document::Document, violation::Violation};
+use crate::{document::Document, noqa::NoqaMap, violation::Violation};
 use super::{Rule, Fixable};
 
 /// ORG002 – No trailing whitespace.
@@ -19,9 +19,12 @@ impl Rule for TrailingSpaces {
 }
 
 impl Fixable for TrailingSpaces {
-    fn fix(&self, doc: &mut Document) -> usize {
+    fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
         let mut count = 0;
-        for line in &mut doc.lines {
+        for (line_idx, line) in doc.lines.iter_mut().enumerate() {
+            if noqa.is_disabled(self.id(), Some(line_idx + 1)) {
+                continue;
+            }
             let trimmed = line.trim_end().to_string();
             if trimmed != *line {
                 *line = trimmed;
@@ -62,7 +65,7 @@ mod tests {
     #[test]
     fn fix_removes_trailing_spaces() {
         let mut document = doc("hello   \nworld  \n");
-        let count = TrailingSpaces.fix(&mut document);
+        let count = TrailingSpaces.fix(&mut document, &NoqaMap::default());
         assert_eq!(count, 2);
         assert!(TrailingSpaces.check(&document).is_empty());
     }

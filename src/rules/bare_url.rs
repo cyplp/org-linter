@@ -1,4 +1,4 @@
-use crate::{document::Document, violation::Violation};
+use crate::{document::Document, noqa::NoqaMap, violation::Violation};
 use super::{Rule, Fixable};
 use std::time::Duration;
 
@@ -151,7 +151,7 @@ impl Rule for BareUrl {
 }
 
 impl Fixable for BareUrl {
-    fn fix(&self, doc: &mut Document) -> usize {
+    fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
         let timeout = Duration::from_secs(self.timeout_secs);
         let client = reqwest::blocking::Client::new();
         let mut cache = std::collections::HashMap::new();
@@ -161,6 +161,7 @@ impl Fixable for BareUrl {
 
         for (line_idx, line) in doc.lines.iter_mut().enumerate() {
             if in_code_block.get(line_idx).copied().unwrap_or(false) { continue; }
+            if noqa.is_disabled(self.id(), Some(line_idx + 1)) { continue; }
             if bare_url_ranges(line).is_empty() { continue; }
             let fixed = fix_line(line, &client, timeout, &mut cache);
             if fixed != *line {
@@ -270,7 +271,7 @@ mod tests {
     fn fix_falls_back_to_domain_on_failure() {
         // .invalid TLD is guaranteed non-resolvable (RFC 2606)
         let mut document = doc("See https://this.does.not.exist.invalid/ for info.\n");
-        BareUrl { timeout_secs: 3 }.fix(&mut document);
+        BareUrl { timeout_secs: 3 }.fix(&mut document, &NoqaMap::default());
         assert_eq!(
             document.lines[0],
             "See [[https:this.does.not.exist.invalid/][this.does.not.exist.invalid]] for info."

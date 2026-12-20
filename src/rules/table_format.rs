@@ -1,4 +1,4 @@
-use crate::{document::Document, violation::Violation};
+use crate::{document::Document, noqa::NoqaMap, violation::Violation};
 use super::{Rule, Fixable};
 use std::ops::Range;
 
@@ -108,13 +108,16 @@ impl Rule for TableFormat {
 }
 
 impl Fixable for TableFormat {
-    fn fix(&self, doc: &mut Document) -> usize {
+    fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
         let blocks = collect_table_blocks(&doc.lines);
         let mut count = 0;
         for block in blocks {
             let widths = compute_col_widths(&doc.lines, &block);
             if widths.is_empty() { continue; }
             for line_idx in block {
+                if noqa.is_disabled(self.id(), Some(line_idx + 1)) {
+                    continue;
+                }
                 let new_line = if is_separator_row(&doc.lines[line_idx]) {
                     format_separator_row(&widths)
                 } else {
@@ -147,7 +150,7 @@ mod tests {
         let document = doc("| foo | bar |\n|-----+-----|\n| baz | qux |\n");
         assert!(TableFormat.check(&document).is_empty());
         let mut document = document;
-        assert_eq!(TableFormat.fix(&mut document), 0);
+        assert_eq!(TableFormat.fix(&mut document, &NoqaMap::default()), 0);
     }
 
     #[test]
@@ -179,7 +182,7 @@ mod tests {
     #[test]
     fn fix_normalizes_padding() {
         let mut document = doc("|foo|bar|\n");
-        let count = TableFormat.fix(&mut document);
+        let count = TableFormat.fix(&mut document, &NoqaMap::default());
         assert!(count > 0);
         assert_eq!(document.lines[0], "| foo | bar |");
         assert!(TableFormat.check(&document).is_empty());
@@ -188,7 +191,7 @@ mod tests {
     #[test]
     fn fix_normalizes_widths() {
         let mut document = doc("| Name | Value |\n| x | 123456 |\n");
-        TableFormat.fix(&mut document);
+        TableFormat.fix(&mut document, &NoqaMap::default());
         assert_eq!(document.lines[0], "| Name | Value  |");
         assert_eq!(document.lines[1], "| x    | 123456 |");
         assert!(TableFormat.check(&document).is_empty());
@@ -197,7 +200,7 @@ mod tests {
     #[test]
     fn fix_normalizes_separator() {
         let mut document = doc("| foo | bar |\n|--+--|\n| baz | qux |\n");
-        TableFormat.fix(&mut document);
+        TableFormat.fix(&mut document, &NoqaMap::default());
         assert_eq!(document.lines[1], "|-----+-----|");
         assert!(TableFormat.check(&document).is_empty());
     }
@@ -205,7 +208,7 @@ mod tests {
     #[test]
     fn multi_table_file() {
         let mut document = doc("| a | b |\n| c | d |\n\n| x | y |\n| z | w |\n");
-        let count = TableFormat.fix(&mut document);
+        let count = TableFormat.fix(&mut document, &NoqaMap::default());
         assert_eq!(count, 0); // already canonical
         let document2 = doc("|a|b|\n|c|d|\n\nnot a table\n|x|y|\n");
         let violations = TableFormat.check(&document2);
@@ -215,7 +218,7 @@ mod tests {
     #[test]
     fn empty_cell_handling() {
         let mut document = doc("| foo |  |\n| bar | baz |\n");
-        TableFormat.fix(&mut document);
+        TableFormat.fix(&mut document, &NoqaMap::default());
         assert_eq!(document.lines[0], "| foo |     |");
         assert!(TableFormat.check(&document).is_empty());
     }
@@ -223,7 +226,7 @@ mod tests {
     #[test]
     fn single_column_no_plus() {
         let mut document = doc("| only column |\n|---|\n| data |\n");
-        TableFormat.fix(&mut document);
+        TableFormat.fix(&mut document, &NoqaMap::default());
         assert_eq!(document.lines[1], "|-------------|");
         assert!(!document.lines[1].contains('+'));
         assert!(TableFormat.check(&document).is_empty());
@@ -232,7 +235,7 @@ mod tests {
     #[test]
     fn fix_returns_line_count() {
         let mut document = doc("|a|\n|b|\n|c|\n");
-        let count = TableFormat.fix(&mut document);
+        let count = TableFormat.fix(&mut document, &NoqaMap::default());
         assert_eq!(count, 3);
     }
 
@@ -241,6 +244,6 @@ mod tests {
         let document = doc("* Heading\n\nSome text here.\n\n** Subsection\n");
         assert!(TableFormat.check(&document).is_empty());
         let mut document = document;
-        assert_eq!(TableFormat.fix(&mut document), 0);
+        assert_eq!(TableFormat.fix(&mut document, &NoqaMap::default()), 0);
     }
 }

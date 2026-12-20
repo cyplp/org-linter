@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+#[derive(Default)]
 pub struct NoqaMap {
     inline: HashMap<usize, HashSet<String>>,
     file_level: Vec<(usize, HashSet<String>)>,

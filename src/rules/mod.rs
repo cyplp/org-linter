@@ -1,4 +1,4 @@
-use crate::{document::Document, violation::Violation};
+use crate::{document::Document, noqa::NoqaMap, violation::Violation};
 
 /// Every lint rule implements this trait (SRP + OCP).
 pub trait Rule: Send + Sync {
@@ -8,8 +8,12 @@ pub trait Rule: Send + Sync {
 }
 
 /// Rules that can automatically repair violations.
+///
+/// The noqa map is applied by the rule itself rather than by the caller:
+/// some fixes remove lines, so only the rule knows which original line a
+/// change belongs to.
 pub trait Fixable: Rule {
-    fn fix(&self, doc: &mut Document) -> usize;
+    fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize;
 }
 
 mod heading_increment;
@@ -75,7 +79,7 @@ pub fn fixable_rules() -> Vec<Box<dyn FixableRule>> {
 pub trait FixableRule: Send + Sync {
     fn id(&self) -> &str;
     fn check(&self, doc: &Document) -> Vec<Violation>;
-    fn fix(&self, doc: &mut Document) -> usize;
+    fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize;
 }
 
 macro_rules! impl_fixable_rule {
@@ -83,7 +87,7 @@ macro_rules! impl_fixable_rule {
         impl FixableRule for $t {
             fn id(&self) -> &str { Rule::id(self) }
             fn check(&self, doc: &Document) -> Vec<Violation> { Rule::check(self, doc) }
-            fn fix(&self, doc: &mut Document) -> usize { Fixable::fix(self, doc) }
+            fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize { Fixable::fix(self, doc, noqa) }
         }
     };
 }

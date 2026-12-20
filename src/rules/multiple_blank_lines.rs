@@ -1,4 +1,4 @@
-use crate::{document::Document, violation::Violation};
+use crate::{document::Document, noqa::NoqaMap, violation::Violation};
 use super::{Rule, Fixable};
 
 /// ORG004 – No more than `max` consecutive blank lines.
@@ -37,15 +37,15 @@ impl Rule for MultipleBlankLines {
 }
 
 impl Fixable for MultipleBlankLines {
-    fn fix(&self, doc: &mut Document) -> usize {
+    fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
         let mut fixed = Vec::with_capacity(doc.lines.len());
         let mut run = 0usize;
         let mut count = 0;
 
-        for line in &doc.lines {
+        for (line_idx, line) in doc.lines.iter().enumerate() {
             if line.trim().is_empty() {
                 run += 1;
-                if run > self.max {
+                if run > self.max && !noqa.is_disabled(self.id(), Some(line_idx + 1)) {
                     count += 1;
                     continue;
                 }
@@ -89,7 +89,7 @@ mod tests {
     #[test]
     fn fix_collapses_blanks() {
         let mut document = doc("a\n\n\n\nb\n");
-        let fix_count = MultipleBlankLines::default().fix(&mut document);
+        let fix_count = MultipleBlankLines::default().fix(&mut document, &NoqaMap::default());
         assert_eq!(fix_count, 2);
         assert!(MultipleBlankLines::default().check(&document).is_empty());
     }

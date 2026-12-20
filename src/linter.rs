@@ -48,25 +48,13 @@ pub fn check_file(path: &Path, selected: &[String]) -> std::io::Result<LintResul
 /// Returns the number of fixes applied.
 pub fn fix_file(path: &Path, selected: &[String]) -> std::io::Result<usize> {
     let mut doc = Document::from_path(path)?;
-    let noqa = NoqaMap::from_lines(&doc.lines);
     let mut total = 0;
 
     for rule in filter_fixable_rules(selected) {
-        let before = doc.lines.clone();
-        let fixed = rule.fix(&mut doc);
-        if fixed > 0 {
-            let mut reverted = 0;
-            for (line_idx, (orig_line, current_line)) in before.iter().zip(doc.lines.iter_mut()).enumerate() {
-                if orig_line != current_line && noqa.is_disabled(rule.id(), Some(line_idx + 1)) {
-                    *current_line = orig_line.clone();
-                    reverted += 1;
-                }
-            }
-            if reverted > 0 {
-                doc.content = doc.to_content();
-            }
-            total += fixed - reverted;
-        }
+        // A previous rule may have removed lines: the noqa line numbers
+        // must be computed again on the current state of the document.
+        let noqa = NoqaMap::from_lines(&doc.lines);
+        total += rule.fix(&mut doc, &noqa);
     }
 
     if total > 0 {
@@ -185,5 +173,59 @@ fn merge_noqa_comment(line: &str, rule_ids: &[String]) -> String {
         format!("{} {}", prefix, existing.join(", "))
     } else {
         format!("{}  # noqa: {}", line, rule_ids.join(", "))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use tempfile::TempDir;
+
+    fn fix_content(content: &str, selected: &[&str]) -> (usize, String) {
+        let dir = TempDir::new().unwrap();
+        let file_path = dir.path().join("notes.org");
+        fs::write(&file_path, content).unwrap();
+
+        let selected: Vec<String> = selected.iter().map(|rule_id| rule_id.to_string()).collect();
+        let fix_count = fix_file(&file_path, &selected).unwrap();
+
+        (fix_count, fs::read_to_string(&file_path).unwrap())
+    }
+
+    #[test]
+    fn fix_keeps_lines_after_removed_blank_lines() {
+        let content = "* H\n\n\n\n# noqa: ORG004\ntext\n\n\n\nfoo\n";
+
+        let result = fix_content(content, &["ORG004"]);
+
+        assert_eq!(result, (2, "* H\n\n# noqa: ORG004\ntext\n\n\n\nfoo\n".to_string()));
+    }
+
+    #[test]
+    fn fix_does_not_overflow_when_many_lines_shift() {
+        let content = "* H\n\n\n# noqa: ORG004\na\nb\nc\n";
+
+        let result = fix_content(content, &["ORG004"]);
+
+        assert_eq!(result, (1, "* H\n\n# noqa: ORG004\na\nb\nc\n".to_string()));
+    }
+
+    #[test]
+    fn fix_skips_inline_noqa_line() {
+        let content = "* H\n\nkeep\t # noqa: ORG003\nfix\tme\n";
+
+        let result = fix_content(content, &["ORG003"]);
+
+        assert_eq!(result, (1, "* H\n\nkeep\t # noqa: ORG003\nfix    me\n".to_string()));
+    }
+
+    #[test]
+    fn fix_respects_file_level_noqa_for_file_rules() {
+        let content = "# noqa: ORG009\n* H\n\n\n";
+
+        let result = fix_content(content, &["ORG009"]);
+
+        assert_eq!(result, (0, content.to_string()));
     }
 }

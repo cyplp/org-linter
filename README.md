@@ -1,0 +1,181 @@
+# org-linter
+
+A [markdownlint](https://github.com/DavidAnson/markdownlint)-style linter for
+[Org mode](https://orgmode.org/) files, written in Rust.
+
+It checks `.org` files against a set of style rules, can automatically fix
+the trivial ones, and lets you silence rules locally with `# noqa` comments.
+
+## Installation
+
+Requires a recent Rust toolchain (edition 2021).
+
+From [crates.io](https://crates.io/crates/org-linter):
+
+```bash
+cargo install org-linter
+```
+
+From source:
+
+```bash
+git clone <repository-url>
+cd org-linter
+cargo install --path .
+```
+
+Or build without installing:
+
+```bash
+cargo build --release
+./target/release/org-linter --help
+```
+
+## Usage
+
+```bash
+org-linter [OPTIONS] <PATHS>...
+```
+
+`PATHS` can be files or directories. Directories are walked recursively and
+every file with the `.org` extension is linted (symbolic links are followed).
+
+| Option               | Description                                                       |
+|----------------------|-------------------------------------------------------------------|
+| *(none)*             | Report violations                                                 |
+| `--check`            | Report violations and exit with status `1` if any are found       |
+| `--fix`              | Fix auto-fixable violations in place                              |
+| `--add-noqa`         | Append `# noqa` comments on violating lines                       |
+| `--stats`            | Print an Org table of violation counts per rule                   |
+| `--select <IDS>`     | Only process these rule IDs, comma-separated (default: all rules) |
+| `--list-rules`       | List every rule with its description                              |
+| `-h`, `--help`       | Print help                                                        |
+| `-V`, `--version`    | Print version                                                     |
+
+`--check`, `--fix`, `--add-noqa` and `--stats` are mutually exclusive.
+
+### Examples
+
+Lint a whole notes directory:
+
+```bash
+org-linter ~/notes
+```
+
+```text
+/home/me/notes/todo.org:12 [ORG002] Trailing whitespace
+/home/me/notes/todo.org:40 [ORG005] Line is 134 characters (max 120)
+```
+
+Use it in CI or a pre-commit hook:
+
+```bash
+org-linter --check docs/
+```
+
+Fix trailing spaces and tabs only:
+
+```bash
+org-linter --fix --select ORG002,ORG003 notes.org
+```
+
+Get an overview of the most frequent violations:
+
+```bash
+org-linter --stats ~/notes
+```
+
+```org
+| Rule   | Occurrences |
+|--------+-------------|
+| ORG005 |          42 |
+| ORG006 |          17 |
+| ORG013 |           3 |
+```
+
+## Rules
+
+| ID     | Description                                                               | Fixable |
+|--------|---------------------------------------------------------------------------|:-------:|
+| ORG001 | Heading levels should only increment by one level at a time               |         |
+| ORG002 | No trailing spaces                                                        |    ✓    |
+| ORG003 | No hard tab characters                                                    |    ✓    |
+| ORG004 | No multiple consecutive blank lines                                       |    ✓    |
+| ORG005 | Line length should not exceed the maximum (120 characters)                |         |
+| ORG006 | Headings should be surrounded by blank lines                              |         |
+| ORG007 | Only one top-level heading allowed per file                               |         |
+| ORG008 | First content line should be a heading or `#+TITLE` directive             |         |
+| ORG009 | Files should end with a single newline                                    |    ✓    |
+| ORG010 | File must contain at least one heading                                    |         |
+| ORG011 | Every heading must have a direct parent exactly one level above           |         |
+| ORG012 | Table columns must have uniform width with at least one space of padding  |    ✓    |
+| ORG013 | HTTP/HTTPS URLs must be wrapped in Org link markup                        |    ✓    |
+
+### ORG013 and network access
+
+ORG013 ignores URLs inside `#+BEGIN_SRC`/`#+END_SRC` and
+`#+BEGIN_EXAMPLE`/`#+END_EXAMPLE` blocks.
+
+When fixing it, org-linter fetches each bare URL (3-second timeout) to use the
+page `<title>` as the link description. If the page cannot be fetched, the
+domain name is used instead. Leave it out with `--select` if you need to run
+`--fix` offline.
+
+## Suppressing violations
+
+Disable rules for a single line with an inline comment:
+
+```org
+Some very long line that must stay as is ...  # noqa: ORG005
+```
+
+Disable rules from a given line to the end of the file with a comment on its
+own line:
+
+```org
+# noqa: ORG005, ORG013
+```
+
+A file-level `# noqa` also silences violations that are not tied to a line
+(e.g. ORG010).
+
+`--add-noqa` inserts these comments for you, which is handy to adopt the
+linter on an existing code base and fix violations progressively.
+
+## Development
+
+```bash
+cargo build          # build
+cargo test           # run the test suite
+cargo clippy         # lint
+cargo check          # typecheck
+cargo run -- --check path/to/file.org
+```
+
+### Architecture
+
+- `src/main.rs`: CLI entry point (clap).
+- `src/linter.rs`: checks, fixes and `noqa` insertion for a single file.
+- `src/walker.rs`: collects `.org` files from paths.
+- `src/noqa.rs`: parses `# noqa` comments.
+- `src/document.rs`: in-memory representation of a file.
+- `src/rules/`: one module per rule, each with its own tests.
+
+Every rule implements the `Rule` trait (`id`, `description`, `check`).
+Rules that can repair violations also implement `Fixable` and are registered
+with the `impl_fixable_rule!` macro.
+
+### Adding a rule
+
+1. Create a module in `src/rules/` implementing `Rule` (and `Fixable` if
+   relevant), with its tests built on `Document::from_content()`.
+2. Register it in `all_rules()` in `src/rules/mod.rs`.
+3. If fixable, add it to `fixable_rules()` and call `impl_fixable_rule!`.
+
+## License
+
+MIT. See `Cargo.toml`.
+
+## Author
+
+Cyprien Le Pannérer

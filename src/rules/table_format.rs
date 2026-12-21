@@ -1,4 +1,4 @@
-use crate::{document::Document, noqa::NoqaMap, violation::Violation};
+use crate::{document::Document, line_kind::LineKind, noqa::NoqaMap, violation::Violation};
 use super::{Rule, Fixable};
 use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
@@ -34,8 +34,8 @@ fn parse_cells(line: &str) -> Vec<String> {
 
 fn collect_table_blocks(doc: &Document) -> Vec<Range<usize>> {
     let lines = &doc.lines;
-    let verbatim_flags = doc.verbatim_line_flags();
-    let is_org_table_row = |idx: usize| !verbatim_flags[idx] && is_table_row(&lines[idx]);
+    let line_kinds = doc.line_kinds();
+    let is_org_table_row = |idx: usize| line_kinds[idx] == LineKind::TableRow;
 
     let mut blocks = Vec::new();
     let mut idx = 0;

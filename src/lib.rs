@@ -1,4 +1,5 @@
 pub mod document;
+pub mod line_kind;
 pub mod linter;
 pub mod noqa;
 pub mod rules;

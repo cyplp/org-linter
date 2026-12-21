@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use crate::line_kind::{classify_lines, LineKind};
+
 /// An Org file as a list of lines.
 ///
 /// The text is not stored: it is derived from the lines, so rules only edit
@@ -23,30 +25,9 @@ impl Document {
         Self { path, lines, ends_with_newline }
     }
 
-    /// Flag, for each line, whether it belongs to a verbatim block.
-    ///
-    /// The content of these blocks is not Org markup (source code, export
-    /// snippets) or has significant whitespace (verse), so rules must neither
-    /// interpret it nor rewrite it. The `#+BEGIN_`/`#+END_` lines are flagged
-    /// too: their header arguments are not Org text either.
-    pub fn verbatim_line_flags(&self) -> Vec<bool> {
-        let mut flags = vec![false; self.lines.len()];
-        let mut line_idx = 0;
-
-        while line_idx < self.lines.len() {
-            let block_end = verbatim_block_name(&self.lines[line_idx])
-                .and_then(|name| find_block_end(&self.lines, line_idx + 1, &name));
-
-            match block_end {
-                Some(end_idx) => {
-                    flags[line_idx..=end_idx].fill(true);
-                    line_idx = end_idx + 1;
-                }
-                None => line_idx += 1,
-            }
-        }
-
-        flags
+    /// Kind of each line, computed from the current lines.
+    pub fn line_kinds(&self) -> Vec<LineKind> {
+        classify_lines(&self.lines)
     }
 
     pub fn content(&self) -> String {
@@ -60,31 +41,6 @@ impl Document {
             joined
         }
     }
-}
-
-const VERBATIM_BLOCKS: [&str; 5] = ["SRC", "EXAMPLE", "EXPORT", "COMMENT", "VERSE"];
-
-const BLOCK_BEGIN_PREFIX: &str = "#+BEGIN_";
-
-fn verbatim_block_name(line: &str) -> Option<String> {
-    let upper = line.trim().to_ascii_uppercase();
-    let name = upper
-        .strip_prefix(BLOCK_BEGIN_PREFIX)?
-        .split_whitespace()
-        .next()?
-        .to_string();
-    VERBATIM_BLOCKS.contains(&name.as_str()).then_some(name)
-}
-
-/// Org only treats `#+BEGIN_X` as a block when a matching `#+END_X` exists:
-/// an unterminated one is plain text.
-fn find_block_end(lines: &[String], from_idx: usize, name: &str) -> Option<usize> {
-    let end_marker = format!("#+END_{name}");
-    lines
-        .iter()
-        .skip(from_idx)
-        .position(|line| line.trim().to_ascii_uppercase() == end_marker)
-        .map(|offset| from_idx + offset)
 }
 
 #[cfg(test)]
@@ -103,34 +59,6 @@ mod tests {
         let content = "* Heading\n\nsome text".to_string();
         let doc = Document::from_content(PathBuf::from("test.org"), content.clone());
         assert_eq!(doc.content(), content);
-    }
-
-    #[test]
-    fn verbatim_flags_cover_block_and_markers() {
-        let content = "text\n#+begin_src rust\ncode\n#+end_src\nafter\n".to_string();
-        let doc = Document::from_content(PathBuf::from("test.org"), content);
-        assert_eq!(doc.verbatim_line_flags(), vec![false, true, true, true, false]);
-    }
-
-    #[test]
-    fn verbatim_flags_ignore_unterminated_block() {
-        let content = "#+BEGIN_EXAMPLE\ntext\n".to_string();
-        let doc = Document::from_content(PathBuf::from("test.org"), content);
-        assert_eq!(doc.verbatim_line_flags(), vec![false, false]);
-    }
-
-    #[test]
-    fn verbatim_flags_ignore_org_markup_blocks() {
-        let content = "#+BEGIN_QUOTE\ntext\n#+END_QUOTE\n".to_string();
-        let doc = Document::from_content(PathBuf::from("test.org"), content);
-        assert_eq!(doc.verbatim_line_flags(), vec![false, false, false]);
-    }
-
-    #[test]
-    fn verbatim_flags_need_matching_end() {
-        let content = "#+BEGIN_SRC\n#+END_EXAMPLE\n#+END_SRC\n".to_string();
-        let doc = Document::from_content(PathBuf::from("test.org"), content);
-        assert_eq!(doc.verbatim_line_flags(), vec![true, true, true]);
     }
 
     #[test]

@@ -1,5 +1,5 @@
-use crate::{document::Document, violation::Violation};
-use super::{Rule, heading_level, heading_levels};
+use crate::{document::Document, line_kind::LineKind, violation::Violation};
+use super::Rule;
 
 /// ORG006 – Headings must be preceded and followed by a blank line
 /// (except at the very start/end of the file).
@@ -8,46 +8,31 @@ use super::{Rule, heading_level, heading_levels};
 /// immediately, so the blank line is expected after this metadata instead.
 pub struct HeadingBlankLines;
 
-const PLANNING_KEYWORDS: [&str; 3] = ["SCHEDULED:", "DEADLINE:", "CLOSED:"];
-
-fn is_planning_line(line: &str) -> bool {
-    let trimmed = line.trim_start();
-    PLANNING_KEYWORDS.iter().any(|keyword| trimmed.starts_with(keyword))
-}
-
-fn is_drawer_start(line: &str) -> bool {
-    let trimmed = line.trim();
-    let Some(name) = trimmed.strip_prefix(':').and_then(|rest| rest.strip_suffix(':')) else {
-        return false;
-    };
-    !name.is_empty()
-        && !name.eq_ignore_ascii_case("END")
-        && name.chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-')
-}
-
-fn is_drawer_end(line: &str) -> bool {
-    line.trim().eq_ignore_ascii_case(":END:")
-}
-
 /// Index of the first line after the heading's planning line and drawers.
-///
-/// A drawer without `:END:` is not a drawer for Org, so it is not skipped.
-fn first_line_after_metadata(lines: &[String], heading_idx: usize) -> usize {
+fn first_line_after_metadata(line_kinds: &[LineKind], heading_idx: usize) -> usize {
     let mut line_idx = heading_idx + 1;
 
-    if lines.get(line_idx).is_some_and(|line| is_planning_line(line)) {
+    if line_kinds.get(line_idx) == Some(&LineKind::Planning) {
         line_idx += 1;
     }
 
-    while lines.get(line_idx).is_some_and(|line| is_drawer_start(line)) {
-        let drawer_end = lines[line_idx + 1..]
+    while line_kinds.get(line_idx) == Some(&LineKind::DrawerStart) {
+        // Drawers do not nest: the start is closed by the next `:END:`,
+        // which the classification guarantees to exist.
+        let end_offset = line_kinds[line_idx..]
             .iter()
-            .position(|line| is_drawer_end(line));
-        let Some(end_offset) = drawer_end else { break };
-        line_idx += end_offset + 2;
+            .position(|kind| *kind == LineKind::DrawerEnd)
+            .unwrap_or(line_kinds.len() - line_idx);
+        line_idx += end_offset + 1;
     }
 
     line_idx
+}
+
+/// A heading does not need a blank line next to a blank line or another
+/// heading.
+fn is_separator(kind: LineKind) -> bool {
+    kind == LineKind::Blank || kind.heading_level().is_some()
 }
 
 impl Rule for HeadingBlankLines {
@@ -56,34 +41,29 @@ impl Rule for HeadingBlankLines {
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
         let mut violations = Vec::new();
-        let lines = &doc.lines;
+        let line_kinds = doc.line_kinds();
 
-        for (line_idx, heading) in heading_levels(doc).into_iter().enumerate() {
-            if heading.is_none() {
+        for (line_idx, kind) in line_kinds.iter().enumerate() {
+            if kind.heading_level().is_none() {
                 continue;
             }
 
-            // Check blank line before (skip first line)
-            if line_idx > 0 {
-                let prev = &lines[line_idx - 1];
-                if !prev.trim().is_empty() && heading_level(prev).is_none() {
-                    violations.push(Violation::new(
-                        self.id(),
-                        line_idx + 1,
-                        "Heading should be preceded by a blank line",
-                    ));
-                }
+            let previous_kind = line_idx.checked_sub(1).map(|previous_idx| line_kinds[previous_idx]);
+            if previous_kind.is_some_and(|previous| !is_separator(previous)) {
+                violations.push(Violation::new(
+                    self.id(),
+                    line_idx + 1,
+                    "Heading should be preceded by a blank line",
+                ));
             }
 
-            let next_idx = first_line_after_metadata(lines, line_idx);
-            if let Some(next) = lines.get(next_idx) {
-                if !next.trim().is_empty() && heading_level(next).is_none() {
-                    violations.push(Violation::new(
-                        self.id(),
-                        line_idx + 1,
-                        "Heading should be followed by a blank line",
-                    ));
-                }
+            let next_kind = line_kinds.get(first_line_after_metadata(&line_kinds, line_idx));
+            if next_kind.is_some_and(|next| !is_separator(*next)) {
+                violations.push(Violation::new(
+                    self.id(),
+                    line_idx + 1,
+                    "Heading should be followed by a blank line",
+                ));
             }
         }
         violations

@@ -1,0 +1,250 @@
+//! Classification of the lines of an Org document.
+//!
+//! Rules need to know what a line is (a heading, a table row, code inside a
+//! block...) before deciding whether it violates anything. Doing it in one
+//! place keeps every rule consistent with Org's syntax.
+
+/// What a line is in the structure of an Org document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineKind {
+    Blank,
+    Heading { level: usize },
+    /// `SCHEDULED:`, `DEADLINE:` or `CLOSED:` right after a heading.
+    Planning,
+    /// `:NAME:` opening a drawer that is closed by `:END:`.
+    DrawerStart,
+    /// `:END:` closing a drawer.
+    DrawerEnd,
+    /// `#+BEGIN_X` or `#+END_X` line of a verbatim block.
+    BlockBoundary,
+    /// Line inside a verbatim block: code or text Org does not parse.
+    InsideBlock,
+    TableRow,
+    /// `#` alone or followed by a space.
+    Comment,
+    /// `#+KEYWORD` line (or `#!`) outside verbatim blocks.
+    Directive,
+    Text,
+}
+
+impl LineKind {
+    pub fn heading_level(self) -> Option<usize> {
+        match self {
+            LineKind::Heading { level } => Some(level),
+            _ => None,
+        }
+    }
+
+    /// Lines of verbatim blocks: rules must neither interpret nor rewrite
+    /// them. The `#+BEGIN_`/`#+END_` lines are included, their header
+    /// arguments are not Org text either.
+    pub fn is_verbatim(self) -> bool {
+        matches!(self, LineKind::BlockBoundary | LineKind::InsideBlock)
+    }
+}
+
+/// Blocks whose content is not Org markup (source code, export snippets) or
+/// has significant whitespace (verse).
+const VERBATIM_BLOCKS: [&str; 5] = ["SRC", "EXAMPLE", "EXPORT", "COMMENT", "VERSE"];
+
+const BLOCK_BEGIN_PREFIX: &str = "#+BEGIN_";
+
+const PLANNING_KEYWORDS: [&str; 3] = ["SCHEDULED:", "DEADLINE:", "CLOSED:"];
+
+/// Classify every line of a document.
+pub fn classify_lines(lines: &[String]) -> Vec<LineKind> {
+    let mut kinds: Vec<Option<LineKind>> = vec![None; lines.len()];
+    mark_verbatim_blocks(lines, &mut kinds);
+
+    for line_idx in 0..lines.len() {
+        if kinds[line_idx].is_some() {
+            continue;
+        }
+
+        let line = &lines[line_idx];
+        let previous_kind = line_idx.checked_sub(1).and_then(|previous_idx| kinds[previous_idx]);
+        let drawer_end = is_drawer_start(line)
+            .then(|| find_drawer_end(lines, &kinds, line_idx + 1))
+            .flatten();
+
+        let kind = if let Some(level) = heading_level(line) {
+            LineKind::Heading { level }
+        } else if line.trim().is_empty() {
+            LineKind::Blank
+        } else if let Some(end_idx) = drawer_end {
+            kinds[end_idx] = Some(LineKind::DrawerEnd);
+            LineKind::DrawerStart
+        } else if is_planning_line(line) && matches!(previous_kind, Some(LineKind::Heading { .. })) {
+            LineKind::Planning
+        } else {
+            classify_simple_line(line)
+        };
+        kinds[line_idx] = Some(kind);
+    }
+
+    kinds.into_iter().map(|kind| kind.unwrap_or(LineKind::Text)).collect()
+}
+
+/// Kinds that depend on the line alone, once structure has been handled.
+fn classify_simple_line(line: &str) -> LineKind {
+    let trimmed = line.trim_start();
+    if trimmed == "#" || trimmed.starts_with("# ") {
+        LineKind::Comment
+    } else if trimmed.starts_with("#+") || trimmed.starts_with("#!") {
+        LineKind::Directive
+    } else if trimmed.starts_with('|') {
+        LineKind::TableRow
+    } else {
+        LineKind::Text
+    }
+}
+
+fn mark_verbatim_blocks(lines: &[String], kinds: &mut [Option<LineKind>]) {
+    let mut line_idx = 0;
+    while line_idx < lines.len() {
+        let block_end = verbatim_block_name(&lines[line_idx])
+            .and_then(|name| find_block_end(lines, line_idx + 1, &name));
+
+        match block_end {
+            Some(end_idx) => {
+                kinds[line_idx] = Some(LineKind::BlockBoundary);
+                kinds[line_idx + 1..end_idx].fill(Some(LineKind::InsideBlock));
+                kinds[end_idx] = Some(LineKind::BlockBoundary);
+                line_idx = end_idx + 1;
+            }
+            None => line_idx += 1,
+        }
+    }
+}
+
+fn verbatim_block_name(line: &str) -> Option<String> {
+    let upper = line.trim().to_ascii_uppercase();
+    let name = upper
+        .strip_prefix(BLOCK_BEGIN_PREFIX)?
+        .split_whitespace()
+        .next()?
+        .to_string();
+    VERBATIM_BLOCKS.contains(&name.as_str()).then_some(name)
+}
+
+/// Org only treats `#+BEGIN_X` as a block when a matching `#+END_X` exists:
+/// an unterminated one is plain text.
+fn find_block_end(lines: &[String], from_idx: usize, name: &str) -> Option<usize> {
+    let end_marker = format!("#+END_{name}");
+    lines
+        .iter()
+        .skip(from_idx)
+        .position(|line| line.trim().to_ascii_uppercase() == end_marker)
+        .map(|offset| from_idx + offset)
+}
+
+fn heading_level(line: &str) -> Option<usize> {
+    let level = line.chars().take_while(|&ch| ch == '*').count();
+    if level == 0 {
+        return None;
+    }
+    let rest = &line[level..];
+    (rest.is_empty() || rest.starts_with(' ')).then_some(level)
+}
+
+fn is_planning_line(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    PLANNING_KEYWORDS.iter().any(|keyword| trimmed.starts_with(keyword))
+}
+
+fn is_drawer_start(line: &str) -> bool {
+    let trimmed = line.trim();
+    let Some(name) = trimmed.strip_prefix(':').and_then(|rest| rest.strip_suffix(':')) else {
+        return false;
+    };
+    !name.is_empty()
+        && !name.eq_ignore_ascii_case("END")
+        && name.chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-')
+}
+
+fn is_drawer_end(line: &str) -> bool {
+    line.trim().eq_ignore_ascii_case(":END:")
+}
+
+/// A drawer without `:END:` is not a drawer for Org. A heading ends the
+/// section, so a drawer cannot be closed past it, nor inside a block.
+fn find_drawer_end(lines: &[String], kinds: &[Option<LineKind>], from_idx: usize) -> Option<usize> {
+    for line_idx in from_idx..lines.len() {
+        if kinds[line_idx].is_some() || heading_level(&lines[line_idx]).is_some() {
+            return None;
+        }
+        if is_drawer_end(&lines[line_idx]) {
+            return Some(line_idx);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use LineKind::*;
+
+    fn kinds(src: &str) -> Vec<LineKind> {
+        let lines: Vec<String> = src.lines().map(String::from).collect();
+        classify_lines(&lines)
+    }
+
+    #[test]
+    fn classifies_heading_section() {
+        let src = "* TODO x\nSCHEDULED: <2026-12-20 Sun>\n:PROPERTIES:\n:ID: 1\n:END:\n\ntext\n";
+        let expected = vec![Heading { level: 1 }, Planning, DrawerStart, Text, DrawerEnd, Blank, Text];
+        assert_eq!(kinds(src), expected);
+    }
+
+    #[test]
+    fn classifies_comments_directives_and_tables() {
+        let src = "#+TITLE: x\n# comment\n#\n#tag\n| a | b |\n#!shebang\n";
+        let expected = vec![Directive, Comment, Comment, Text, TableRow, Directive];
+        assert_eq!(kinds(src), expected);
+    }
+
+    #[test]
+    fn verbatim_block_covers_markers_and_content() {
+        let src = "text\n#+begin_src org\n* code\n\n#+end_src\nafter\n";
+        let expected = vec![Text, BlockBoundary, InsideBlock, InsideBlock, BlockBoundary, Text];
+        assert_eq!(kinds(src), expected);
+    }
+
+    #[test]
+    fn unterminated_block_is_directive() {
+        assert_eq!(kinds("#+BEGIN_EXAMPLE\ntext\n"), vec![Directive, Text]);
+    }
+
+    #[test]
+    fn org_markup_block_is_not_verbatim() {
+        assert_eq!(kinds("#+BEGIN_QUOTE\ntext\n#+END_QUOTE\n"), vec![Directive, Text, Directive]);
+    }
+
+    #[test]
+    fn block_needs_matching_end() {
+        let expected = vec![BlockBoundary, InsideBlock, BlockBoundary];
+        assert_eq!(kinds("#+BEGIN_SRC\n#+END_EXAMPLE\n#+END_SRC\n"), expected);
+    }
+
+    #[test]
+    fn unterminated_drawer_is_text() {
+        assert_eq!(kinds("* x\n:PROPERTIES:\n:ID: 1\n"), vec![Heading { level: 1 }, Text, Text]);
+    }
+
+    #[test]
+    fn drawer_cannot_close_past_a_heading() {
+        let expected = vec![Text, Heading { level: 1 }, Text];
+        assert_eq!(kinds(":LOGBOOK:\n* H\n:END:\n"), expected);
+    }
+
+    #[test]
+    fn planning_needs_a_heading_just_before() {
+        assert_eq!(kinds("text\nSCHEDULED: <2026-12-20 Sun>\n"), vec![Text, Text]);
+    }
+
+    #[test]
+    fn star_without_space_is_not_heading() {
+        assert_eq!(kinds("*bold* text\n**\n"), vec![Text, Heading { level: 2 }]);
+    }
+}

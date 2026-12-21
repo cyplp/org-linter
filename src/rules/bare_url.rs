@@ -181,9 +181,9 @@ impl Rule for BareUrl {
     fn description(&self) -> &str { "HTTP/HTTPS URLs must be wrapped in org-mode markup links" }
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
-        let verbatim_flags = doc.verbatim_line_flags();
+        let line_kinds = doc.line_kinds();
         doc.lines.iter().enumerate().flat_map(|(line_idx, line)| {
-            if verbatim_flags[line_idx] {
+            if line_kinds[line_idx].is_verbatim() {
                 return vec![];
             }
             bare_url_ranges(line).into_iter().map(move |range| {
@@ -202,10 +202,10 @@ impl Fixable for BareUrl {
         let mut cache = HashMap::new();
         let mut count = 0;
 
-        let verbatim_flags = doc.verbatim_line_flags();
+        let line_kinds = doc.line_kinds();
 
         for (line_idx, line) in doc.lines.iter_mut().enumerate() {
-            if verbatim_flags[line_idx] { continue; }
+            if line_kinds[line_idx].is_verbatim() { continue; }
             if noqa.is_disabled(self.id(), Some(line_idx + 1)) { continue; }
             if bare_url_ranges(line).is_empty() { continue; }
             let fixed = self.link_bare_urls(line, &mut cache);

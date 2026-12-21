@@ -9,11 +9,11 @@ impl Rule for TrailingSpaces {
     fn description(&self) -> &str { "No trailing spaces" }
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
-        let verbatim_flags = doc.verbatim_line_flags();
+        let line_kinds = doc.line_kinds();
         doc.lines
             .iter()
             .enumerate()
-            .filter(|(line_idx, _)| !verbatim_flags[*line_idx])
+            .filter(|(line_idx, _)| !line_kinds[*line_idx].is_verbatim())
             .filter(|(_, line)| line.ends_with(|ch: char| ch == ' ' || ch == '\t'))
             .map(|(line_idx, _)| Violation::new(self.id(), line_idx + 1, "Trailing whitespace"))
             .collect()
@@ -26,10 +26,10 @@ impl Rule for TrailingSpaces {
 
 impl Fixable for TrailingSpaces {
     fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
-        let verbatim_flags = doc.verbatim_line_flags();
+        let line_kinds = doc.line_kinds();
         let mut count = 0;
         for (line_idx, line) in doc.lines.iter_mut().enumerate() {
-            if verbatim_flags[line_idx] || noqa.is_disabled(self.id(), Some(line_idx + 1)) {
+            if line_kinds[line_idx].is_verbatim() || noqa.is_disabled(self.id(), Some(line_idx + 1)) {
                 continue;
             }
             let trimmed = line.trim_end().to_string();

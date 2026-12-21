@@ -1,5 +1,5 @@
-use crate::{document::Document, violation::Violation};
-use super::{Rule, heading_level};
+use crate::{document::Document, line_kind::LineKind, violation::Violation};
+use super::Rule;
 
 /// ORG008 – The first content line should be a heading or #+TITLE.
 ///
@@ -7,20 +7,17 @@ use super::{Rule, heading_level};
 /// licence header or the `# noqa:` directive added by `--add-noqa`.
 pub struct FirstLineHeading;
 
-fn is_directive(line: &str) -> bool {
-    let trimmed = line.trim_start();
-    trimmed.starts_with("#+") || trimmed.starts_with("#!")
+fn is_content(kind: LineKind) -> bool {
+    !matches!(kind, LineKind::Blank | LineKind::Comment)
 }
 
-/// An Org comment is a `#` alone or followed by a space, at the start of the
-/// line (indentation allowed).
-fn is_comment(line: &str) -> bool {
-    let trimmed = line.trim_start();
-    trimmed == "#" || trimmed.starts_with("# ")
-}
-
-fn is_content(line: &str) -> bool {
-    !line.trim().is_empty() && !is_comment(line)
+/// A `#+` line is accepted too: a file commonly starts with `#+TITLE` and
+/// other settings, or with a block.
+fn is_valid_first_content(kind: LineKind) -> bool {
+    matches!(
+        kind,
+        LineKind::Heading { .. } | LineKind::Directive | LineKind::BlockBoundary
+    )
 }
 
 impl Rule for FirstLineHeading {
@@ -28,14 +25,11 @@ impl Rule for FirstLineHeading {
     fn description(&self) -> &str { "First content line should be a heading or #+TITLE directive" }
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
-        if doc.lines.is_empty() {
-            return vec![];
-        }
+        let line_kinds = doc.line_kinds();
+        let first_content = line_kinds.iter().position(|kind| is_content(*kind));
+        let Some(line_idx) = first_content else { return vec![] };
 
-        let first = doc.lines.iter().enumerate().find(|(_, line)| is_content(line));
-        let Some((line_idx, line)) = first else { return vec![] };
-
-        if heading_level(line).is_some() || is_directive(line) {
+        if is_valid_first_content(line_kinds[line_idx]) {
             return vec![];
         }
 

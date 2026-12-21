@@ -1,5 +1,6 @@
 use crate::{
     document::Document,
+    line_kind::LineKind,
     noqa::NoqaMap,
     title_resolver::{HttpTitleResolver, OfflineTitleResolver},
     violation::Violation,
@@ -96,22 +97,7 @@ pub fn all_rules(settings: &RuleSettings) -> Vec<Box<dyn Rule>> {
 /// A `*` line inside a verbatim block (e.g. an Org snippet in a source
 /// block) is not a heading of the document.
 pub fn heading_levels(doc: &Document) -> Vec<Option<usize>> {
-    doc.lines
-        .iter()
-        .zip(doc.verbatim_line_flags())
-        .map(|(line, is_verbatim)| if is_verbatim { None } else { heading_level(line) })
-        .collect()
-}
-
-pub fn heading_level(line: &str) -> Option<usize> {
-    if line.starts_with('*') {
-        let level = line.chars().take_while(|&ch| ch == '*').count();
-        let rest = &line[level..];
-        if rest.is_empty() || rest.starts_with(' ') {
-            return Some(level);
-        }
-    }
-    None
+    doc.line_kinds().into_iter().map(LineKind::heading_level).collect()
 }
 
 #[cfg(test)]

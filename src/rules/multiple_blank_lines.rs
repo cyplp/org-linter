@@ -1,4 +1,4 @@
-use crate::{document::Document, noqa::NoqaMap, violation::Violation};
+use crate::{document::Document, line_kind::LineKind, noqa::NoqaMap, violation::Violation};
 use super::{Rule, Fixable};
 
 /// ORG004 – No more than `max` consecutive blank lines.
@@ -15,12 +15,12 @@ impl Rule for MultipleBlankLines {
     fn description(&self) -> &str { "No multiple consecutive blank lines" }
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
-        let verbatim_flags = doc.verbatim_line_flags();
+        let line_kinds = doc.line_kinds();
         let mut violations = Vec::new();
         let mut run = 0usize;
 
-        for (line_idx, line) in doc.lines.iter().enumerate() {
-            if !verbatim_flags[line_idx] && line.trim().is_empty() {
+        for (line_idx, kind) in line_kinds.iter().enumerate() {
+            if *kind == LineKind::Blank {
                 run += 1;
                 if run > self.max {
                     violations.push(Violation::new(
@@ -43,13 +43,13 @@ impl Rule for MultipleBlankLines {
 
 impl Fixable for MultipleBlankLines {
     fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
-        let verbatim_flags = doc.verbatim_line_flags();
+        let line_kinds = doc.line_kinds();
         let mut fixed = Vec::with_capacity(doc.lines.len());
         let mut run = 0usize;
         let mut count = 0;
 
         for (line_idx, line) in doc.lines.iter().enumerate() {
-            if !verbatim_flags[line_idx] && line.trim().is_empty() {
+            if line_kinds[line_idx] == LineKind::Blank {
                 run += 1;
                 if run > self.max && !noqa.is_disabled(self.id(), Some(line_idx + 1)) {
                     count += 1;

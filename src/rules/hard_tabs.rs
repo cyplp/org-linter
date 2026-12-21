@@ -9,11 +9,11 @@ impl Rule for HardTabs {
     fn description(&self) -> &str { "No hard tab characters" }
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
-        let verbatim_flags = doc.verbatim_line_flags();
+        let line_kinds = doc.line_kinds();
         doc.lines
             .iter()
             .enumerate()
-            .filter(|(line_idx, _)| !verbatim_flags[*line_idx])
+            .filter(|(line_idx, _)| !line_kinds[*line_idx].is_verbatim())
             .filter(|(_, line)| line.contains('\t'))
             .map(|(line_idx, _)| Violation::new(self.id(), line_idx + 1, "Hard tab character found"))
             .collect()
@@ -26,10 +26,10 @@ impl Rule for HardTabs {
 
 impl Fixable for HardTabs {
     fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
-        let verbatim_flags = doc.verbatim_line_flags();
+        let line_kinds = doc.line_kinds();
         let mut count = 0;
         for (line_idx, line) in doc.lines.iter_mut().enumerate() {
-            let is_fixable = !verbatim_flags[line_idx] && !noqa.is_disabled(self.id(), Some(line_idx + 1));
+            let is_fixable = !line_kinds[line_idx].is_verbatim() && !noqa.is_disabled(self.id(), Some(line_idx + 1));
             if is_fixable && line.contains('\t') {
                 *line = line.replace('\t', "    ");
                 count += 1;

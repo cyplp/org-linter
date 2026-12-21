@@ -1,8 +1,10 @@
+use std::time::Duration;
+
 use crate::{
     document::Document,
     line_kind::LineKind,
     noqa::NoqaMap,
-    title_resolver::{HttpTitleResolver, OfflineTitleResolver},
+    title_resolver::{HttpTitleResolver, OfflineTitleResolver, DEFAULT_TITLE_TIMEOUT},
     violation::Violation,
 };
 
@@ -58,18 +60,37 @@ pub use subtree_parent::SubtreeParent;
 pub use table_format::TableFormat;
 pub use bare_url::{BareUrl, TitleResolver};
 
-/// Choices that change how rules behave, set from the command line.
-#[derive(Debug, Default, Clone, Copy)]
+/// Choices that change how rules behave, set from the command line and the
+/// configuration file.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RuleSettings {
     /// Fix bare URLs without fetching page titles (ORG013).
     pub is_offline: bool,
+    /// Consecutive blank lines allowed (ORG004).
+    pub max_blank_lines: usize,
+    /// Longest line allowed, in characters (ORG005).
+    pub max_line_length: usize,
+    /// How long to wait for a page title (ORG013).
+    pub title_timeout: Duration,
+}
+
+impl Default for RuleSettings {
+    /// The defaults stay those of the rules themselves.
+    fn default() -> Self {
+        Self {
+            is_offline: false,
+            max_blank_lines: MultipleBlankLines::default().max,
+            max_line_length: LineLength::default().max_len,
+            title_timeout: DEFAULT_TITLE_TIMEOUT,
+        }
+    }
 }
 
 fn title_resolver(settings: &RuleSettings) -> Box<dyn TitleResolver> {
     if settings.is_offline {
         Box::new(OfflineTitleResolver)
     } else {
-        Box::new(HttpTitleResolver::default())
+        Box::new(HttpTitleResolver::new(settings.title_timeout))
     }
 }
 
@@ -79,8 +100,8 @@ pub fn all_rules(settings: &RuleSettings) -> Vec<Box<dyn Rule>> {
         Box::new(HeadingIncrement),
         Box::new(TrailingSpaces),
         Box::new(HardTabs),
-        Box::new(MultipleBlankLines::default()),
-        Box::new(LineLength::default()),
+        Box::new(MultipleBlankLines { max: settings.max_blank_lines }),
+        Box::new(LineLength { max_len: settings.max_line_length }),
         Box::new(HeadingBlankLines),
         Box::new(SingleTopHeading),
         Box::new(FirstLineHeading),

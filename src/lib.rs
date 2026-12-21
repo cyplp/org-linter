@@ -1,3 +1,4 @@
+pub mod config;
 pub mod document;
 pub mod line_kind;
 pub mod linter;

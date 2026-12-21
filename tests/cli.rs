@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 use std::process::{Command, Output};
 
 use tempfile::TempDir;
@@ -9,6 +10,17 @@ fn run_linter(args: &[&str]) -> Output {
         .output()
         .unwrap()
 }
+
+/// Run from `dir`, where the configuration file is looked for.
+fn run_linter_in(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_org-linter"))
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+const TWO_TOP_HEADINGS: &str = "* A\n\n* B\n";
 
 #[test]
 fn check_fails_on_missing_path() {
@@ -91,6 +103,65 @@ fn fix_without_network_links_urls_with_domain() {
 #[test]
 fn no_network_requires_fix() {
     let output = run_linter(&["--no-network", "notes.org"]);
+
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn ignore_option_skips_rule() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("notes.org"), TWO_TOP_HEADINGS).unwrap();
+
+    let reported = run_linter_in(dir.path(), &["--check", "notes.org"]);
+    let ignored = run_linter_in(dir.path(), &["--check", "--ignore", "ORG007", "notes.org"]);
+
+    assert_eq!((reported.status.code(), ignored.status.code()), (Some(1), Some(0)));
+}
+
+#[test]
+fn config_file_is_found_from_a_subdirectory() {
+    let dir = TempDir::new().unwrap();
+    let notes_dir = dir.path().join("notes");
+    fs::create_dir(&notes_dir).unwrap();
+    fs::write(dir.path().join(".org-linter.toml"), "ignore = [\"ORG007\"]\n").unwrap();
+    fs::write(notes_dir.join("notes.org"), TWO_TOP_HEADINGS).unwrap();
+
+    let output = run_linter_in(&notes_dir, &["--check", "notes.org"]);
+
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[test]
+fn config_file_sets_rule_parameters() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join(".org-linter.toml"), "[ORG005]\nmax_line_length = 10\n").unwrap();
+    fs::write(dir.path().join("notes.org"), "* H\n\n12345678901\n").unwrap();
+
+    let output = run_linter_in(dir.path(), &["--select", "ORG005", "notes.org"]);
+
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "notes.org:3 [ORG005] Line is 11 characters (max 10)\n"
+    );
+}
+
+#[test]
+fn invalid_config_is_a_usage_error() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join(".org-linter.toml"), "[ORG005]\nmax_len = 10\n").unwrap();
+    fs::write(dir.path().join("notes.org"), "* H\n").unwrap();
+
+    let output = run_linter_in(dir.path(), &["--check", "notes.org"]);
+
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn explicit_config_must_exist() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("notes.org"), "* H\n").unwrap();
+
+    let output = run_linter_in(dir.path(), &["--config", "missing.toml", "notes.org"]);
 
     assert_eq!(output.status.code(), Some(2));
 }

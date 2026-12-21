@@ -1,10 +1,11 @@
 use clap::Parser;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process;
 
 use org_linter::{
-    linter::{add_noqa_to_file, check_file, fix_file},
+    config::{discover, Config, ConfigError},
+    linter::{add_noqa_to_file, check_file, fix_file, LintOptions},
     rules::{all_rules, RuleSettings},
     walker::collect_org_files,
 };
@@ -43,6 +44,14 @@ struct Cli {
     #[arg(long, value_delimiter = ',')]
     select: Vec<String>,
 
+    /// Never process these rule IDs, comma-separated (added to the config's)
+    #[arg(long, value_delimiter = ',')]
+    ignore: Vec<String>,
+
+    /// Configuration file (default: closest .org-linter.toml from the current directory up)
+    #[arg(long, value_name = "PATH")]
+    config: Option<PathBuf>,
+
     /// Show rule descriptions
     #[arg(long)]
     list_rules: bool,
@@ -80,27 +89,51 @@ fn main() {
         process::exit(0);
     }
 
-    let selected = &cli.select;
+    let config = load_config(cli.config.as_deref()).unwrap_or_else(|err| {
+        eprintln!("{err}");
+        process::exit(USAGE_ERROR_EXIT_CODE);
+    });
+    let options = lint_options(&cli, &config);
 
     if cli.add_noqa {
-        run_add_noqa(&files, selected);
+        run_add_noqa(&files, &options);
     } else if cli.fix {
-        let settings = RuleSettings { is_offline: cli.no_network };
-        run_fix(&files, selected, &settings);
+        run_fix(&files, &options);
     } else if cli.stats {
-        run_stats(&files, selected);
+        run_stats(&files, &options);
     } else {
-        let has_violations = run_check(&files, selected);
+        let has_violations = run_check(&files, &options);
         if cli.check && has_violations {
             process::exit(1);
         }
     }
 }
 
-fn run_check(files: &[PathBuf], selected: &[String]) -> bool {
+/// The configuration given with `--config`, else the one found from the
+/// current directory, else the defaults.
+fn load_config(explicit_path: Option<&Path>) -> Result<Config, ConfigError> {
+    let config_path = match explicit_path {
+        Some(path) => Some(path.to_path_buf()),
+        None => std::env::current_dir().ok().and_then(|dir| discover(&dir)),
+    };
+    config_path.map_or_else(|| Ok(Config::default()), |path| Config::load(&path))
+}
+
+/// Command-line options complete the configuration file: ignored rules add
+/// up, and `--no-network` applies on top of the file's settings.
+fn lint_options(cli: &Cli, config: &Config) -> LintOptions {
+    let base_settings = RuleSettings { is_offline: cli.no_network, ..RuleSettings::default() };
+    LintOptions {
+        selected: cli.select.clone(),
+        ignored: config.ignore.iter().chain(&cli.ignore).cloned().collect(),
+        settings: config.apply_to(base_settings),
+    }
+}
+
+fn run_check(files: &[PathBuf], options: &LintOptions) -> bool {
     let mut has_violations = false;
     for path in files {
-        match check_file(path, selected) {
+        match check_file(path, options) {
             Ok(result) => {
                 result.print();
                 if !result.is_clean() {
@@ -116,9 +149,9 @@ fn run_check(files: &[PathBuf], selected: &[String]) -> bool {
     has_violations
 }
 
-fn run_fix(files: &[PathBuf], selected: &[String], settings: &RuleSettings) {
+fn run_fix(files: &[PathBuf], options: &LintOptions) {
     for path in files {
-        match fix_file(path, selected, settings) {
+        match fix_file(path, options) {
             Ok(0) => {}
             Ok(fix_count) => println!("{}: fixed {fix_count} issue(s)", path.display()),
             Err(err) => eprintln!("{}: error: {err}", path.display()),
@@ -126,9 +159,9 @@ fn run_fix(files: &[PathBuf], selected: &[String], settings: &RuleSettings) {
     }
 }
 
-fn run_add_noqa(files: &[PathBuf], selected: &[String]) {
+fn run_add_noqa(files: &[PathBuf], options: &LintOptions) {
     for path in files {
-        match add_noqa_to_file(path, selected) {
+        match add_noqa_to_file(path, options) {
             Ok(0) => {}
             Ok(noqa_count) => println!("{}: added {noqa_count} noqa comment(s)", path.display()),
             Err(err) => eprintln!("{}: error: {err}", path.display()),
@@ -136,10 +169,10 @@ fn run_add_noqa(files: &[PathBuf], selected: &[String]) {
     }
 }
 
-fn run_stats(files: &[PathBuf], selected: &[String]) {
+fn run_stats(files: &[PathBuf], options: &LintOptions) {
     let mut counts: HashMap<String, usize> = HashMap::new();
     for path in files {
-        match check_file(path, selected) {
+        match check_file(path, options) {
             Ok(result) => {
                 for violation in result.violations {
                     *counts.entry(violation.rule).or_insert(0) += 1;

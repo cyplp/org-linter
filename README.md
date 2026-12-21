@@ -48,6 +48,8 @@ every file with the `.org` extension is linted (symbolic links are followed).
 | `--add-noqa`         | Append `# noqa` comments on violating lines                       |
 | `--stats`            | Print an Org table of violation counts per rule                   |
 | `--select <IDS>`     | Only process these rule IDs, comma-separated (default: all rules) |
+| `--ignore <IDS>`     | Never process these rule IDs, comma-separated                     |
+| `--config <PATH>`    | Use this configuration file (see [Configuration](#configuration)) |
 | `--list-rules`       | List every rule with its description                              |
 | `--no-network`       | With `--fix`, do not fetch page titles for bare URLs (ORG013)     |
 | `-h`, `--help`       | Print help                                                        |
@@ -56,6 +58,29 @@ every file with the `.org` extension is linted (symbolic links are followed).
 `--check`, `--fix`, `--add-noqa` and `--stats` are mutually exclusive.
 
 A path that does not exist is an error: org-linter exits with status `2`.
+
+## Configuration
+
+org-linter reads `.org-linter.toml` from the current directory, or from the
+closest parent directory that has one. `--config <PATH>` uses another file.
+Every setting is optional:
+
+```toml
+# Rules never run (the --ignore option adds to this list)
+ignore = ["ORG007"]
+
+[ORG004]
+max_blank_lines = 2     # default: 1
+
+[ORG005]
+max_line_length = 100   # default: 120
+
+[ORG013]
+timeout_secs = 5        # default: 3, to fetch page titles with --fix
+```
+
+An unknown key or an unreadable file is an error (exit status `2`), so a typo
+does not silently fall back to the defaults.
 
 ### Examples
 

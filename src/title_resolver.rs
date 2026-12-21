@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::rules::TitleResolver;
 
-const DEFAULT_TIMEOUT: Duration = Duration::from_secs(3);
+pub const DEFAULT_TITLE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Fetches the page over HTTP and reads its `<title>`.
 pub struct HttpTitleResolver {
@@ -23,7 +23,7 @@ impl HttpTitleResolver {
 
 impl Default for HttpTitleResolver {
     fn default() -> Self {
-        Self::new(DEFAULT_TIMEOUT)
+        Self::new(DEFAULT_TITLE_TIMEOUT)
     }
 }
 

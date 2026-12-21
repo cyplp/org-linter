@@ -9,6 +9,31 @@ use crate::{
     violation::Violation,
 };
 
+/// Which rules run on a file, and how they behave.
+#[derive(Debug, Default, Clone)]
+pub struct LintOptions {
+    /// Rule IDs to run; empty means every rule.
+    pub selected: Vec<String>,
+    /// Rule IDs never run, even when selected.
+    pub ignored: Vec<String>,
+    pub settings: RuleSettings,
+}
+
+impl LintOptions {
+    fn is_rule_enabled(&self, rule_id: &str) -> bool {
+        let is_selected = self.selected.is_empty() || self.selected.iter().any(|selected_id| selected_id == rule_id);
+        let is_ignored = self.ignored.iter().any(|ignored_id| ignored_id == rule_id);
+        is_selected && !is_ignored
+    }
+
+    fn enabled_rules(&self) -> Vec<Box<dyn Rule>> {
+        all_rules(&self.settings)
+            .into_iter()
+            .filter(|rule| self.is_rule_enabled(rule.id()))
+            .collect()
+    }
+}
+
 pub struct LintResult {
     pub path: String,
     pub violations: Vec<Violation>,
@@ -31,10 +56,10 @@ impl LintResult {
 
 /// Run selected rules on a single file and return violations (noqa-filtered).
 /// Pass an empty slice to run all rules.
-pub fn check_file(path: &Path, selected: &[String]) -> std::io::Result<LintResult> {
+pub fn check_file(path: &Path, options: &LintOptions) -> std::io::Result<LintResult> {
     let doc = Document::from_path(path)?;
     let noqa = NoqaMap::from_lines(&doc.lines);
-    let violations = filter_rules(selected, &RuleSettings::default())
+    let violations = options.enabled_rules()
         .iter()
         .flat_map(|rule| {
             rule.check(&doc)
@@ -47,15 +72,11 @@ pub fn check_file(path: &Path, selected: &[String]) -> std::io::Result<LintResul
 
 /// Apply selected fixable rules to a file and write it back if changed.
 /// Returns the number of fixes applied.
-pub fn fix_file(
-    path: &Path,
-    selected: &[String],
-    settings: &RuleSettings,
-) -> std::io::Result<usize> {
+pub fn fix_file(path: &Path, options: &LintOptions) -> std::io::Result<usize> {
     let mut doc = Document::from_path(path)?;
     let mut total = 0;
 
-    let rules = filter_rules(selected, settings);
+    let rules = options.enabled_rules();
     for fixable in rules.iter().filter_map(|rule| rule.as_fixable()) {
         // A previous rule may have removed lines: the noqa line numbers
         // must be computed again on the current state of the document.
@@ -72,9 +93,9 @@ pub fn fix_file(
 /// Add `# noqa: RULE` comments to every line that violates a selected rule.
 /// File-level violations produce a directive at the top of the file.
 /// Returns the number of lines modified.
-pub fn add_noqa_to_file(path: &Path, selected: &[String]) -> std::io::Result<usize> {
+pub fn add_noqa_to_file(path: &Path, options: &LintOptions) -> std::io::Result<usize> {
     let mut doc = Document::from_path(path)?;
-    let violations: Vec<Violation> = filter_rules(selected, &RuleSettings::default())
+    let violations: Vec<Violation> = options.enabled_rules()
         .iter()
         .flat_map(|rule| rule.check(&doc).into_iter())
         .collect();
@@ -86,17 +107,6 @@ pub fn add_noqa_to_file(path: &Path, selected: &[String]) -> std::io::Result<usi
         std::fs::write(path, doc.content())?;
     }
     Ok(count)
-}
-
-fn filter_rules(selected: &[String], settings: &RuleSettings) -> Vec<Box<dyn Rule>> {
-    let rules = all_rules(settings);
-    if selected.is_empty() {
-        rules
-    } else {
-        rules.into_iter()
-            .filter(|rule| selected.iter().any(|id| id == rule.id()))
-            .collect()
-    }
 }
 
 /// Where a `# noqa` must go to silence the violations of a file.
@@ -246,13 +256,45 @@ mod tests {
     use std::fs;
     use tempfile::TempDir;
 
+    fn options_selecting(selected: &[&str]) -> LintOptions {
+        LintOptions {
+            selected: selected.iter().map(|rule_id| rule_id.to_string()).collect(),
+            ..LintOptions::default()
+        }
+    }
+
+    #[test]
+    fn ignored_rule_does_not_run_even_when_selected() {
+        let options = LintOptions {
+            selected: vec!["ORG002".to_string(), "ORG003".to_string()],
+            ignored: vec!["ORG002".to_string()],
+            ..LintOptions::default()
+        };
+        let enabled_ids: Vec<String> = options.enabled_rules().iter().map(|rule| rule.id().to_string()).collect();
+        assert_eq!(enabled_ids, vec!["ORG003"]);
+    }
+
+    #[test]
+    fn settings_reach_the_rules() {
+        let dir = TempDir::new().unwrap();
+        let file_path = dir.path().join("notes.org");
+        fs::write(&file_path, "* H\n\n12345678901\n").unwrap();
+        let options = LintOptions {
+            settings: RuleSettings { max_line_length: 10, ..RuleSettings::default() },
+            ..options_selecting(&["ORG005"])
+        };
+
+        let violations = check_file(&file_path, &options).unwrap().violations;
+
+        assert_eq!(violations, vec![Violation::new("ORG005", 3, "Line is 11 characters (max 10)")]);
+    }
+
     fn fix_content(content: &str, selected: &[&str]) -> (usize, String) {
         let dir = TempDir::new().unwrap();
         let file_path = dir.path().join("notes.org");
         fs::write(&file_path, content).unwrap();
 
-        let selected: Vec<String> = selected.iter().map(|rule_id| rule_id.to_string()).collect();
-        let fix_count = fix_file(&file_path, &selected, &RuleSettings::default()).unwrap();
+        let fix_count = fix_file(&file_path, &options_selecting(selected)).unwrap();
 
         (fix_count, fs::read_to_string(&file_path).unwrap())
     }
@@ -266,9 +308,8 @@ mod tests {
         let file_path = dir.path().join("notes.org");
         fs::write(&file_path, content).unwrap();
 
-        let selected: Vec<String> = selected.iter().map(|rule_id| rule_id.to_string()).collect();
-        let noqa_count = add_noqa_to_file(&file_path, &selected).unwrap();
-        let remaining = check_file(&file_path, &[]).unwrap().violations;
+        let noqa_count = add_noqa_to_file(&file_path, &options_selecting(selected)).unwrap();
+        let remaining = check_file(&file_path, &LintOptions::default()).unwrap().violations;
 
         (noqa_count, fs::read_to_string(&file_path).unwrap(), remaining)
     }

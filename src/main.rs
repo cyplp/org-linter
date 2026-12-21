@@ -95,6 +95,19 @@ fn main() {
     });
     let options = lint_options(&cli, &config);
 
+    let unknown_ids = options.unknown_rule_ids();
+    if !unknown_ids.is_empty() {
+        eprintln!("unknown rule ID(s): {} (see --list-rules)", unknown_ids.join(", "));
+        process::exit(USAGE_ERROR_EXIT_CODE);
+    }
+
+    if cli.fix {
+        let unfixable_ids = options.selected_unfixable_rule_ids();
+        if !unfixable_ids.is_empty() {
+            eprintln!("warning: cannot fix automatically: {}", unfixable_ids.join(", "));
+        }
+    }
+
     if cli.add_noqa {
         run_add_noqa(&files, &options);
     } else if cli.fix {

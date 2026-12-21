@@ -176,3 +176,42 @@ fn violations_go_to_stdout() {
     let streams = (String::from_utf8(output.stdout).unwrap(), String::from_utf8(output.stderr).unwrap());
     assert_eq!(streams, ("notes.org:3 [ORG002] Trailing whitespace\n".to_string(), String::new()));
 }
+
+#[test]
+fn unknown_rule_id_is_a_usage_error() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("notes.org"), "* H\n").unwrap();
+
+    let output = run_linter_in(dir.path(), &["--check", "--select", "ORG05", "notes.org"]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "unknown rule ID(s): ORG05 (see --list-rules)\n"
+    );
+}
+
+#[test]
+fn unknown_ignored_rule_in_config_is_a_usage_error() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join(".org-linter.toml"), "ignore = [\"ORG7\"]\n").unwrap();
+    fs::write(dir.path().join("notes.org"), "* H\n").unwrap();
+
+    let output = run_linter_in(dir.path(), &["--check", "notes.org"]);
+
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn fix_warns_about_unfixable_selected_rules() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("notes.org"), "* H\n").unwrap();
+
+    let output = run_linter_in(dir.path(), &["--fix", "--select", "ORG002,ORG005", "notes.org"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "warning: cannot fix automatically: ORG005\n"
+    );
+}

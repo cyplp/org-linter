@@ -26,6 +26,32 @@ impl LintOptions {
         is_selected && !is_ignored
     }
 
+    /// Selected or ignored IDs that match no rule, most likely typos: running
+    /// anyway would silently skip the rule the user meant.
+    pub fn unknown_rule_ids(&self) -> Vec<String> {
+        let known_ids: Vec<String> = all_rules(&self.settings).iter().map(|rule| rule.id().to_string()).collect();
+        let mut unknown_ids: Vec<String> = self
+            .selected
+            .iter()
+            .chain(&self.ignored)
+            .filter(|rule_id| !known_ids.contains(rule_id))
+            .cloned()
+            .collect();
+        unknown_ids.sort();
+        unknown_ids.dedup();
+        unknown_ids
+    }
+
+    /// Explicitly selected rules that `--fix` cannot repair.
+    pub fn selected_unfixable_rule_ids(&self) -> Vec<String> {
+        all_rules(&self.settings)
+            .iter()
+            .filter(|rule| rule.as_fixable().is_none())
+            .map(|rule| rule.id().to_string())
+            .filter(|rule_id| self.selected.contains(rule_id))
+            .collect()
+    }
+
     fn enabled_rules(&self) -> Vec<Box<dyn Rule>> {
         all_rules(&self.settings)
             .into_iter()
@@ -277,6 +303,22 @@ mod tests {
         };
         let enabled_ids: Vec<String> = options.enabled_rules().iter().map(|rule| rule.id().to_string()).collect();
         assert_eq!(enabled_ids, vec!["ORG003"]);
+    }
+
+    #[test]
+    fn unknown_rule_ids_lists_typos_once() {
+        let options = LintOptions {
+            selected: vec!["ORG005".to_string(), "ORG05".to_string()],
+            ignored: vec!["org007".to_string(), "ORG05".to_string()],
+            ..LintOptions::default()
+        };
+        assert_eq!(options.unknown_rule_ids(), vec!["ORG05", "org007"]);
+    }
+
+    #[test]
+    fn selected_unfixable_rule_ids_ignores_fixable_rules() {
+        let options = options_selecting(&["ORG002", "ORG005", "ORG001"]);
+        assert_eq!(options.selected_unfixable_rule_ids(), vec!["ORG001", "ORG005"]);
     }
 
     #[test]

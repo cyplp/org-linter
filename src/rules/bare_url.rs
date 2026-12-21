@@ -1,31 +1,106 @@
 use crate::{document::Document, noqa::NoqaMap, violation::Violation};
 use super::{Rule, Fixable};
+use std::collections::HashMap;
+use std::ops::Range;
 use std::time::Duration;
 
-fn url_end(text: &str) -> usize {
-    text.find(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | '>' | '<' | ')' | ',' | ']'))
-        .unwrap_or(text.len())
+const URL_SCHEMES: [&str; 2] = ["http://", "https://"];
+
+/// Punctuation that ends a sentence rather than the URL: `see https://a.org.`
+const TRAILING_PUNCTUATION: [char; 6] = ['.', ',', ';', ':', '!', '?'];
+
+/// Inline markers whose content Org does not parse: `=verbatim=`, `~code~`.
+const VERBATIM_MARKERS: [char; 2] = ['=', '~'];
+
+/// Characters allowed right before an opening emphasis marker, per Org's
+/// `org-emphasis-regexp-components` (start of line and whitespace aside).
+const MARKUP_PRE_CHARS: [char; 5] = ['-', '(', '\'', '"', '{'];
+
+/// Characters allowed right after a closing emphasis marker (end of line and
+/// whitespace aside).
+const MARKUP_POST_CHARS: [char; 13] = ['-', '.', ',', ':', '!', '?', ';', '\'', '"', ')', '}', '\\', '['];
+
+fn starts_with_url(text: &str) -> bool {
+    URL_SCHEMES.iter().any(|scheme| text.starts_with(scheme))
 }
 
-fn bare_url_ranges(line: &str) -> Vec<(usize, usize)> {
-    let mut result = Vec::new();
+fn url_length(text: &str) -> usize {
+    let raw_end = text
+        .find(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | '>' | '<' | ')' | ',' | ']'))
+        .unwrap_or(text.len());
+    text[..raw_end].trim_end_matches(TRAILING_PUNCTUATION).len()
+}
+
+fn bracket_link_end(line: &str, pos: usize) -> Option<usize> {
+    if !line[pos..].starts_with("[[") {
+        return None;
+    }
+    line[pos + 2..].find("]]").map(|offset| pos + 2 + offset + 2)
+}
+
+/// `<https://...>` is Org's angle link syntax: already a link.
+fn angle_link_end(line: &str, pos: usize) -> Option<usize> {
+    let rest = line[pos..].strip_prefix('<')?;
+    if !starts_with_url(rest) {
+        return None;
+    }
+    rest.find('>').map(|offset| pos + 1 + offset + 1)
+}
+
+fn is_markup_opening(line: &str, pos: usize) -> bool {
+    let previous = line[..pos].chars().next_back();
+    let next = line[pos..].chars().nth(1);
+    let is_valid_previous = previous.is_none_or(|ch| ch.is_whitespace() || MARKUP_PRE_CHARS.contains(&ch));
+    let is_valid_next = next.is_some_and(|ch| !ch.is_whitespace());
+    is_valid_previous && is_valid_next
+}
+
+fn is_markup_closing(line: &str, pos: usize) -> bool {
+    let previous = line[..pos].chars().next_back();
+    let next = line[pos..].chars().nth(1);
+    let is_valid_previous = previous.is_some_and(|ch| !ch.is_whitespace());
+    let is_valid_next = next.is_none_or(|ch| ch.is_whitespace() || MARKUP_POST_CHARS.contains(&ch));
+    is_valid_previous && is_valid_next
+}
+
+fn verbatim_markup_end(line: &str, pos: usize) -> Option<usize> {
+    let marker = line[pos..].chars().next()?;
+    if !VERBATIM_MARKERS.contains(&marker) || !is_markup_opening(line, pos) {
+        return None;
+    }
+    let content_start = pos + marker.len_utf8();
+    line[content_start..]
+        .match_indices(marker)
+        .map(|(offset, _)| content_start + offset)
+        .find(|&marker_pos| marker_pos > content_start && is_markup_closing(line, marker_pos))
+        .map(|marker_pos| marker_pos + marker.len_utf8())
+}
+
+/// End of a span starting at `pos` whose URLs are not bare: an existing
+/// link, or inline verbatim/code that must stay untouched.
+fn ignored_span_end(line: &str, pos: usize) -> Option<usize> {
+    bracket_link_end(line, pos)
+        .or_else(|| angle_link_end(line, pos))
+        .or_else(|| verbatim_markup_end(line, pos))
+}
+
+fn bare_url_ranges(line: &str) -> Vec<Range<usize>> {
+    let mut ranges = Vec::new();
     let mut pos = 0;
     while pos < line.len() {
-        if line[pos..].starts_with("[[") {
-            if let Some(closing_offset) = line[pos + 2..].find("]]") {
-                pos = pos + 2 + closing_offset + 2;
-                continue;
-            }
-        }
-        if line[pos..].starts_with("http://") || line[pos..].starts_with("https://") {
-            let len = url_end(&line[pos..]);
-            result.push((pos, pos + len));
-            pos += len;
+        if let Some(span_end) = ignored_span_end(line, pos) {
+            pos = span_end;
             continue;
         }
-        pos += line[pos..].chars().next().map(|ch| ch.len_utf8()).unwrap_or(1);
+        if starts_with_url(&line[pos..]) {
+            let url_end = pos + url_length(&line[pos..]);
+            ranges.push(pos..url_end);
+            pos = url_end;
+            continue;
+        }
+        pos += line[pos..].chars().next().map_or(1, char::len_utf8);
     }
-    result
+    ranges
 }
 
 fn domain_from_url(url: &str) -> String {
@@ -66,33 +141,23 @@ fn fix_line(
     line: &str,
     client: &reqwest::blocking::Client,
     timeout: Duration,
-    cache: &mut std::collections::HashMap<String, String>,
+    cache: &mut HashMap<String, String>,
 ) -> String {
     let mut result = String::new();
-    let mut pos = 0;
-    while pos < line.len() {
-        if line[pos..].starts_with("[[") {
-            if let Some(closing_offset) = line[pos + 2..].find("]]") {
-                let end = pos + 2 + closing_offset + 2;
-                result.push_str(&line[pos..end]);
-                pos = end;
-                continue;
-            }
-        }
-        if line[pos..].starts_with("http://") || line[pos..].starts_with("https://") {
-            let len = url_end(&line[pos..]);
-            let url = &line[pos..pos + len];
-            let desc = cache.entry(url.to_string())
-                .or_insert_with(|| fetch_description(url, client, timeout))
-                .clone();
-            result.push_str(&format!("[[{url}][{desc}]]"));
-            pos += len;
-            continue;
-        }
-        let ch = line[pos..].chars().next().unwrap();
-        result.push(ch);
-        pos += ch.len_utf8();
+    let mut copied_until = 0;
+
+    for range in bare_url_ranges(line) {
+        let url = &line[range.clone()];
+        let description = cache
+            .entry(url.to_string())
+            .or_insert_with(|| fetch_description(url, client, timeout));
+
+        result.push_str(&line[copied_until..range.start]);
+        result.push_str(&format!("[[{url}][{description}]]"));
+        copied_until = range.end;
     }
+
+    result.push_str(&line[copied_until..]);
     result
 }
 
@@ -114,8 +179,8 @@ impl Rule for BareUrl {
             if verbatim_flags[line_idx] {
                 return vec![];
             }
-            bare_url_ranges(line).into_iter().map(move |(start, end)| {
-                Violation::new("ORG013", line_idx + 1, format!("Bare URL: {}", &line[start..end]))
+            bare_url_ranges(line).into_iter().map(move |range| {
+                Violation::new(self.id(), line_idx + 1, format!("Bare URL: {}", &line[range]))
             }).collect::<Vec<_>>()
         }).collect()
     }
@@ -125,7 +190,7 @@ impl Fixable for BareUrl {
     fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
         let timeout = Duration::from_secs(self.timeout_secs);
         let client = reqwest::blocking::Client::new();
-        let mut cache = std::collections::HashMap::new();
+        let mut cache = HashMap::new();
         let mut count = 0;
 
         let verbatim_flags = doc.verbatim_line_flags();
@@ -265,5 +330,68 @@ mod tests {
     fn url_outside_code_block_detected() {
         let document = doc("https://example.com\n#+BEGIN_SRC rust\n#+END_SRC\n");
         assert_eq!(BareUrl::default().check(&document).len(), 1);
+    }
+
+    fn bare_urls(src: &str) -> Vec<Violation> {
+        BareUrl::default().check(&doc(src))
+    }
+
+    fn bare_url_violation(url: &str) -> Violation {
+        Violation::new("ORG013", 1, format!("Bare URL: {url}"))
+    }
+
+    #[test]
+    fn trailing_punctuation_is_not_part_of_url() {
+        let expected = vec![
+            bare_url_violation("https://a.org"),
+            bare_url_violation("https://b.org/page"),
+            bare_url_violation("https://c.org"),
+            bare_url_violation("https://d.org"),
+        ];
+        assert_eq!(bare_urls("See https://a.org. Or https://b.org/page, https://c.org! https://d.org?\n"), expected);
+    }
+
+    #[test]
+    fn query_ending_with_equal_sign_is_kept() {
+        assert_eq!(bare_urls("https://x.org/?q=\n"), vec![bare_url_violation("https://x.org/?q=")]);
+    }
+
+    #[test]
+    fn urls_in_verbatim_and_code_are_ignored() {
+        assert_eq!(bare_urls("Use =https://c.com= or ~https://d.com~.\n"), vec![]);
+    }
+
+    #[test]
+    fn equal_sign_inside_word_is_not_verbatim() {
+        assert_eq!(bare_urls("url=https://e.com\n"), vec![bare_url_violation("https://e.com")]);
+    }
+
+    #[test]
+    fn unclosed_verbatim_marker_does_not_hide_url() {
+        assert_eq!(bare_urls("=https://f.com and more\n"), vec![bare_url_violation("https://f.com")]);
+    }
+
+    #[test]
+    fn angle_links_are_ignored() {
+        assert_eq!(bare_urls("See <https://d.com> here.\n"), vec![]);
+    }
+
+    #[test]
+    fn fix_leaves_angle_links_and_verbatim_untouched() {
+        let content = "See <https://d.com> and =https://c.com=.\n";
+        let mut document = doc(content);
+
+        assert_eq!(BareUrl::default().fix(&mut document, &NoqaMap::default()), 0);
+        assert_eq!(document.to_content(), content);
+    }
+
+    #[test]
+    fn fix_keeps_trailing_punctuation_outside_link() {
+        // .invalid TLD is guaranteed non-resolvable (RFC 2606)
+        let mut document = doc("See https://x.invalid/.\n");
+
+        BareUrl { timeout_secs: 3 }.fix(&mut document, &NoqaMap::default());
+
+        assert_eq!(document.lines, vec!["See [[https://x.invalid/][x.invalid]]."]);
     }
 }

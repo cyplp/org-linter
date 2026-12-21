@@ -54,25 +54,30 @@ mod tests {
     #[test]
     fn heading_first_ok() {
         let document = doc("* Title\n");
-        assert!(FirstLineHeading.check(&document).is_empty());
+        assert_eq!(FirstLineHeading.check(&document), vec![]);
     }
 
     #[test]
     fn title_directive_ok() {
         let document = doc("#+TITLE: My doc\n* Heading\n");
-        assert!(FirstLineHeading.check(&document).is_empty());
+        assert_eq!(FirstLineHeading.check(&document), vec![]);
     }
 
     #[test]
     fn plain_text_first_flagged() {
         let document = doc("Some intro text\n* Heading\n");
-        assert_eq!(FirstLineHeading.check(&document).len(), 1);
+        let expected = vec![Violation::new(
+            "ORG008",
+            1,
+            "First content line should be a heading or #+TITLE",
+        )];
+        assert_eq!(FirstLineHeading.check(&document), expected);
     }
 
     #[test]
     fn empty_file_ok() {
         let document = doc("");
-        assert!(FirstLineHeading.check(&document).is_empty());
+        assert_eq!(FirstLineHeading.check(&document), vec![]);
     }
 
     #[test]

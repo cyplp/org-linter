@@ -180,7 +180,7 @@ mod tests {
     #[test]
     fn canonical_no_violations() {
         let document = doc("| foo | bar |\n|-----+-----|\n| baz | qux |\n");
-        assert!(TableFormat.check(&document).is_empty());
+        assert_eq!(TableFormat.check(&document), vec![]);
         let mut document = document;
         assert_eq!(TableFormat.fix(&mut document, &NoqaMap::default()), 0);
     }
@@ -188,53 +188,41 @@ mod tests {
     #[test]
     fn missing_left_space() {
         let document = doc("|foo | bar |\n");
-        let violations = TableFormat.check(&document);
-        assert_eq!(violations.len(), 1);
-        assert_eq!(violations[0].line, Some(1));
-        assert!(violations[0].message.contains("Column 1") && violations[0].message.contains("missing surrounding spaces"));
+        assert_eq!(TableFormat.check(&document), vec![Violation::new("ORG012", 1, "Column 1 cell missing surrounding spaces")]);
     }
 
     #[test]
     fn missing_right_space() {
         let document = doc("| foo| bar |\n");
-        let violations = TableFormat.check(&document);
-        assert_eq!(violations.len(), 1);
-        assert!(violations[0].message.contains("Column 1") && violations[0].message.contains("missing surrounding spaces"));
+        assert_eq!(TableFormat.check(&document), vec![Violation::new("ORG012", 1, "Column 1 cell missing surrounding spaces")]);
     }
 
     #[test]
     fn unequal_widths() {
         let document = doc("| foo |\n| a longer value |\n");
-        let violations = TableFormat.check(&document);
-        assert!(!violations.is_empty());
-        assert_eq!(violations[0].line, Some(1));
-        assert!(violations[0].message.contains("Column 1"));
+        let expected = vec![Violation::new("ORG012", 1, "Column 1 cell width 5 != expected 16")];
+        assert_eq!(TableFormat.check(&document), expected);
     }
 
     #[test]
     fn fix_normalizes_padding() {
         let mut document = doc("|foo|bar|\n");
         let count = TableFormat.fix(&mut document, &NoqaMap::default());
-        assert!(count > 0);
-        assert_eq!(document.lines[0], "| foo | bar |");
-        assert!(TableFormat.check(&document).is_empty());
+        assert_eq!((count, document.lines), (1, vec!["| foo | bar |".to_string()]));
     }
 
     #[test]
     fn fix_normalizes_widths() {
         let mut document = doc("| Name | Value |\n| x | 123456 |\n");
         TableFormat.fix(&mut document, &NoqaMap::default());
-        assert_eq!(document.lines[0], "| Name | Value  |");
-        assert_eq!(document.lines[1], "| x    | 123456 |");
-        assert!(TableFormat.check(&document).is_empty());
+        assert_eq!(document.lines, vec!["| Name | Value  |", "| x    | 123456 |"]);
     }
 
     #[test]
     fn fix_normalizes_separator() {
         let mut document = doc("| foo | bar |\n|--+--|\n| baz | qux |\n");
         TableFormat.fix(&mut document, &NoqaMap::default());
-        assert_eq!(document.lines[1], "|-----+-----|");
-        assert!(TableFormat.check(&document).is_empty());
+        assert_eq!(document.lines, vec!["| foo | bar |", "|-----+-----|", "| baz | qux |"]);
     }
 
     #[test]
@@ -243,25 +231,26 @@ mod tests {
         let count = TableFormat.fix(&mut document, &NoqaMap::default());
         assert_eq!(count, 0); // already canonical
         let document2 = doc("|a|b|\n|c|d|\n\nnot a table\n|x|y|\n");
-        let violations = TableFormat.check(&document2);
-        assert!(!violations.is_empty());
+        let expected = vec![
+            Violation::new("ORG012", 1, "Column 1 cell missing surrounding spaces"),
+            Violation::new("ORG012", 2, "Column 1 cell missing surrounding spaces"),
+            Violation::new("ORG012", 5, "Column 1 cell missing surrounding spaces"),
+        ];
+        assert_eq!(TableFormat.check(&document2), expected);
     }
 
     #[test]
     fn empty_cell_handling() {
         let mut document = doc("| foo |  |\n| bar | baz |\n");
         TableFormat.fix(&mut document, &NoqaMap::default());
-        assert_eq!(document.lines[0], "| foo |     |");
-        assert!(TableFormat.check(&document).is_empty());
+        assert_eq!(document.lines, vec!["| foo |     |", "| bar | baz |"]);
     }
 
     #[test]
     fn single_column_no_plus() {
         let mut document = doc("| only column |\n|---|\n| data |\n");
         TableFormat.fix(&mut document, &NoqaMap::default());
-        assert_eq!(document.lines[1], "|-------------|");
-        assert!(!document.lines[1].contains('+'));
-        assert!(TableFormat.check(&document).is_empty());
+        assert_eq!(document.lines, vec!["| only column |", "|-------------|", "| data        |"]);
     }
 
     #[test]
@@ -274,7 +263,7 @@ mod tests {
     #[test]
     fn non_table_ignored() {
         let document = doc("* Heading\n\nSome text here.\n\n** Subsection\n");
-        assert!(TableFormat.check(&document).is_empty());
+        assert_eq!(TableFormat.check(&document), vec![]);
         let mut document = document;
         assert_eq!(TableFormat.fix(&mut document, &NoqaMap::default()), 0);
     }

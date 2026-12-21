@@ -43,21 +43,20 @@ mod tests {
     #[test]
     fn valid_increments() {
         let document = doc("* H1\n** H2\n*** H3\n** back\n* top\n");
-        assert!(HeadingIncrement.check(&document).is_empty());
+        assert_eq!(HeadingIncrement.check(&document), vec![]);
     }
 
     #[test]
     fn skip_level_detected() {
         let document = doc("* H1\n*** H3 skipped\n");
-        let violations = HeadingIncrement.check(&document);
-        assert_eq!(violations.len(), 1);
-        assert_eq!(violations[0].line, Some(2));
+        let expected = vec![Violation::new("ORG001", 2, "Heading jumped from level 1 to level 3")];
+        assert_eq!(HeadingIncrement.check(&document), expected);
     }
 
     #[test]
     fn going_back_is_ok() {
         let document = doc("* A\n** B\n*** C\n* D\n");
-        assert!(HeadingIncrement.check(&document).is_empty());
+        assert_eq!(HeadingIncrement.check(&document), vec![]);
     }
 
     #[test]

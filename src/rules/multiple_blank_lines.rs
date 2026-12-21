@@ -81,22 +81,21 @@ mod tests {
     #[test]
     fn single_blank_ok() {
         let document = doc("a\n\nb\n");
-        assert!(MultipleBlankLines::default().check(&document).is_empty());
+        assert_eq!(MultipleBlankLines::default().check(&document), vec![]);
     }
 
     #[test]
     fn double_blank_detected() {
         let document = doc("a\n\n\nb\n");
-        let violations = MultipleBlankLines::default().check(&document);
-        assert_eq!(violations.len(), 1);
+        let expected = vec![Violation::new("ORG004", 3, "More than 1 consecutive blank line(s)")];
+        assert_eq!(MultipleBlankLines::default().check(&document), expected);
     }
 
     #[test]
     fn fix_collapses_blanks() {
         let mut document = doc("a\n\n\n\nb\n");
         let fix_count = MultipleBlankLines::default().fix(&mut document, &NoqaMap::default());
-        assert_eq!(fix_count, 2);
-        assert!(MultipleBlankLines::default().check(&document).is_empty());
+        assert_eq!((fix_count, document.content()), (2, "a\n\nb\n".to_string()));
     }
 
     #[test]

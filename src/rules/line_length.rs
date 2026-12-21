@@ -43,21 +43,22 @@ mod tests {
     #[test]
     fn short_line_ok() {
         let document = doc("short\n");
-        assert!(LineLength::default().check(&document).is_empty());
+        assert_eq!(LineLength::default().check(&document), vec![]);
     }
 
     #[test]
     fn long_line_detected() {
         let long = "x".repeat(121);
         let document = doc(&format!("{long}\n"));
-        let violations = LineLength::default().check(&document);
-        assert_eq!(violations.len(), 1);
+        let expected = vec![Violation::new("ORG005", 1, "Line is 121 characters (max 120)")];
+        assert_eq!(LineLength::default().check(&document), expected);
     }
 
     #[test]
     fn custom_max() {
         let document = doc("hello world\n");
         let rule = LineLength { max_len: 5 };
-        assert_eq!(rule.check(&document).len(), 1);
+        let expected = vec![Violation::new("ORG005", 1, "Line is 11 characters (max 5)")];
+        assert_eq!(rule.check(&document), expected);
     }
 }

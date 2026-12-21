@@ -44,8 +44,7 @@ mod tests {
         fs::write(dir.path().join("notes.md"), "# md").unwrap();
         fs::write(dir.path().join("notes.org"), "* org").unwrap();
         let files = collect_org_files(dir.path());
-        assert_eq!(files.len(), 1);
-        assert!(files[0].to_str().unwrap().ends_with(".org"));
+        assert_eq!(files, vec![dir.path().join("notes.org")]);
     }
 
     #[test]
@@ -55,6 +54,6 @@ mod tests {
         fs::create_dir(&sub).unwrap();
         fs::write(sub.join("deep.org"), "* H\n").unwrap();
         let files = collect_org_files(dir.path());
-        assert_eq!(files.len(), 1);
+        assert_eq!(files, vec![sub.join("deep.org")]);
     }
 }

@@ -85,9 +85,8 @@ mod tests {
     #[test]
     fn detects_tab() {
         let document = doc("* H\n\tcontent\n");
-        let violations = HardTabs::default().check(&document);
-        assert_eq!(violations.len(), 1);
-        assert_eq!(violations[0].line, Some(2));
+        let expected = vec![Violation::new("ORG003", 2, "Hard tab character found")];
+        assert_eq!(HardTabs::default().check(&document), expected);
     }
 
     fn expanded(src: &str, tab_width: usize) -> Vec<String> {

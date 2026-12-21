@@ -44,15 +44,14 @@ mod tests {
     #[test]
     fn single_top_ok() {
         let document = doc("* Title\n\n** Sub\n");
-        assert!(SingleTopHeading.check(&document).is_empty());
+        assert_eq!(SingleTopHeading.check(&document), vec![]);
     }
 
     #[test]
     fn two_top_headings_flagged() {
         let document = doc("* First\n\n* Second\n");
-        let violations = SingleTopHeading.check(&document);
-        assert_eq!(violations.len(), 1);
-        assert_eq!(violations[0].line, Some(3));
+        let expected = vec![Violation::new("ORG007", 3, "Multiple top-level headings in the same document")];
+        assert_eq!(SingleTopHeading.check(&document), expected);
     }
 
     #[test]

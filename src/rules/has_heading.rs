@@ -32,41 +32,38 @@ mod tests {
     #[test]
     fn empty_file_no_violation() {
         let document = doc("");
-        assert!(HasHeading.check(&document).is_empty());
+        assert_eq!(HasHeading.check(&document), vec![]);
     }
 
     #[test]
     fn only_title_directive_flagged() {
         let document = doc("#+TITLE: My doc\n\nsome text\n");
-        let violations = HasHeading.check(&document);
-        assert_eq!(violations.len(), 1);
-        assert_eq!(violations[0].rule, "ORG010");
+        assert_eq!(HasHeading.check(&document), vec![Violation::file_level("ORG010", "File contains no headings")]);
     }
 
     #[test]
     fn top_level_heading_ok() {
         let document = doc("* Mon titre\n\ntexte\n");
-        assert!(HasHeading.check(&document).is_empty());
+        assert_eq!(HasHeading.check(&document), vec![]);
     }
 
     #[test]
     fn sub_heading_only_ok() {
         let document = doc("** Sous-titre\n\ntexte\n");
-        assert!(HasHeading.check(&document).is_empty());
+        assert_eq!(HasHeading.check(&document), vec![]);
     }
 
     #[test]
     fn malformed_heading_not_counted() {
         // "*sans espace" is not a valid org heading
         let document = doc("*sansespace\n\ntexte\n");
-        let violations = HasHeading.check(&document);
-        assert_eq!(violations.len(), 1);
+        assert_eq!(HasHeading.check(&document), vec![Violation::file_level("ORG010", "File contains no headings")]);
     }
 
     #[test]
     fn plain_text_only_flagged() {
         let document = doc("just some text\nno heading here\n");
-        assert_eq!(HasHeading.check(&document).len(), 1);
+        assert_eq!(HasHeading.check(&document), vec![Violation::file_level("ORG010", "File contains no headings")]);
     }
 
     #[test]

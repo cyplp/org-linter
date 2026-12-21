@@ -103,27 +103,27 @@ mod tests {
     #[test]
     fn well_surrounded_heading() {
         let document = doc("* Title\n\nsome text\n\n** Sub\n\nmore\n");
-        assert!(HeadingBlankLines.check(&document).is_empty());
+        assert_eq!(HeadingBlankLines.check(&document), vec![]);
     }
 
     #[test]
     fn heading_at_start_no_blank_needed_before() {
         let document = doc("* Title\n\ntext\n");
-        assert!(HeadingBlankLines.check(&document).is_empty());
+        assert_eq!(HeadingBlankLines.check(&document), vec![]);
     }
 
     #[test]
     fn missing_blank_after_heading() {
         let document = doc("* Title\ntext here\n");
-        let violations = HeadingBlankLines.check(&document);
-        assert!(!violations.is_empty());
+        let expected = vec![Violation::new("ORG006", 1, "Heading should be followed by a blank line")];
+        assert_eq!(HeadingBlankLines.check(&document), expected);
     }
 
     #[test]
     fn missing_blank_before_heading() {
         let document = doc("text\n** Sub\n");
-        let violations = HeadingBlankLines.check(&document);
-        assert!(!violations.is_empty());
+        let expected = vec![Violation::new("ORG006", 2, "Heading should be preceded by a blank line")];
+        assert_eq!(HeadingBlankLines.check(&document), expected);
     }
 
     #[test]
@@ -172,7 +172,7 @@ mod tests {
     #[test]
     fn consecutive_headings_ok() {
         let document = doc("* A\n** B\n*** C\n");
-        assert!(HeadingBlankLines.check(&document).is_empty());
+        assert_eq!(HeadingBlankLines.check(&document), vec![]);
     }
 
     #[test]

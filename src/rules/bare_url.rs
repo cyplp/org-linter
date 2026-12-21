@@ -246,42 +246,41 @@ mod tests {
     #[test]
     fn no_violations_when_all_linked() {
         let document = doc("See [[https://example.com][Example]] for details.\n");
-        assert!(BareUrl::default().check(&document).is_empty());
+        assert_eq!(BareUrl::default().check(&document), vec![]);
     }
 
     #[test]
     fn bare_http_detected() {
         let document = doc("Visit http://example.com today.\n");
-        let violations = BareUrl::default().check(&document);
-        assert_eq!(violations.len(), 1);
-        assert_eq!(violations[0].line, Some(1));
-        assert!(violations[0].message.contains("http://example.com"));
+        assert_eq!(BareUrl::default().check(&document), vec![Violation::new("ORG013", 1, "Bare URL: http://example.com")]);
     }
 
     #[test]
     fn bare_https_detected() {
         let document = doc("See https://example.com for more.\n");
-        let violations = BareUrl::default().check(&document);
-        assert_eq!(violations.len(), 1);
-        assert!(violations[0].message.contains("https://example.com"));
+        assert_eq!(BareUrl::default().check(&document), vec![Violation::new("ORG013", 1, "Bare URL: https://example.com")]);
     }
 
     #[test]
     fn multiple_bare_urls_same_line() {
         let document = doc("Go to https://a.com and https://b.com.\n");
-        assert_eq!(BareUrl::default().check(&document).len(), 2);
+        let expected = vec![
+            Violation::new("ORG013", 1, "Bare URL: https://a.com"),
+            Violation::new("ORG013", 1, "Bare URL: https://b.com"),
+        ];
+        assert_eq!(BareUrl::default().check(&document), expected);
     }
 
     #[test]
     fn linked_url_not_detected() {
         let document = doc("[[https://example.com][Example site]]\n");
-        assert!(BareUrl::default().check(&document).is_empty());
+        assert_eq!(BareUrl::default().check(&document), vec![]);
     }
 
     #[test]
     fn url_only_link_not_detected() {
         let document = doc("[[https://example.com]]\n");
-        assert!(BareUrl::default().check(&document).is_empty());
+        assert_eq!(BareUrl::default().check(&document), vec![]);
     }
 
     #[test]
@@ -299,19 +298,19 @@ mod tests {
     #[test]
     fn url_in_code_block_not_detected() {
         let document = doc("#+BEGIN_SRC rust\nhttps://example.com\n#+END_SRC\n");
-        assert!(BareUrl::default().check(&document).is_empty());
+        assert_eq!(BareUrl::default().check(&document), vec![]);
     }
 
     #[test]
     fn url_in_example_block_not_detected() {
         let document = doc("#+BEGIN_EXAMPLE\nhttps://example.com\n#+END_EXAMPLE\n");
-        assert!(BareUrl::default().check(&document).is_empty());
+        assert_eq!(BareUrl::default().check(&document), vec![]);
     }
 
     #[test]
     fn url_outside_code_block_detected() {
         let document = doc("https://example.com\n#+BEGIN_SRC rust\n#+END_SRC\n");
-        assert_eq!(BareUrl::default().check(&document).len(), 1);
+        assert_eq!(BareUrl::default().check(&document), vec![Violation::new("ORG013", 1, "Bare URL: https://example.com")]);
     }
 
     fn bare_urls(src: &str) -> Vec<Violation> {

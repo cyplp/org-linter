@@ -55,23 +55,21 @@ mod tests {
     #[test]
     fn detects_trailing_space() {
         let document = doc("line one   \nline two\n");
-        let violations = TrailingSpaces.check(&document);
-        assert_eq!(violations.len(), 1);
-        assert_eq!(violations[0].line, Some(1));
+        let expected = vec![Violation::new("ORG002", 1, "Trailing whitespace")];
+        assert_eq!(TrailingSpaces.check(&document), expected);
     }
 
     #[test]
     fn no_false_positive() {
         let document = doc("* Heading\n\ntext\n");
-        assert!(TrailingSpaces.check(&document).is_empty());
+        assert_eq!(TrailingSpaces.check(&document), vec![]);
     }
 
     #[test]
     fn fix_removes_trailing_spaces() {
         let mut document = doc("hello   \nworld  \n");
         let count = TrailingSpaces.fix(&mut document, &NoqaMap::default());
-        assert_eq!(count, 2);
-        assert!(TrailingSpaces.check(&document).is_empty());
+        assert_eq!((count, document.lines), (2, vec!["hello".to_string(), "world".to_string()]));
     }
 
     #[test]

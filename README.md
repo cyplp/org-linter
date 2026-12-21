@@ -135,7 +135,7 @@ org-linter --stats ~/notes
 | ORG008 | First content line should be a heading or `#+TITLE` directive             |         |
 | ORG009 | Files should end with a single newline                                    |    ✓    |
 | ORG010 | File must contain at least one heading                                    |         |
-| ORG011 | Every heading must have a direct parent exactly one level above           |         |
+| ORG011 | Every heading below level 1 must have a parent heading                    |         |
 | ORG012 | Table columns must have uniform width with at least one space of padding  |    ✓    |
 | ORG013 | HTTP/HTTPS URLs must be wrapped in Org link markup                        |    ✓    |
 

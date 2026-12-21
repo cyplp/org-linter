@@ -325,15 +325,15 @@ mod tests {
     fn violations_are_sorted_by_line() {
         let dir = TempDir::new().unwrap();
         let file_path = dir.path().join("notes.org");
-        fs::write(&file_path, "* A\n\n*** B\n\ntext  \n").unwrap();
+        fs::write(&file_path, "** A\n\ntext  \n\n**** B\n").unwrap();
         let options = options_selecting(&["ORG001", "ORG002", "ORG011"]);
 
         let violations = check_file(&file_path, &options).unwrap().violations;
 
         let expected = vec![
-            Violation::new("ORG001", 3, "Heading jumped from level 1 to level 3"),
-            Violation::new("ORG011", 3, "Level-3 heading's direct parent is level 1 (expected level 2)"),
-            Violation::new("ORG002", 5, "Trailing whitespace"),
+            Violation::new("ORG011", 1, "Level-2 heading has no parent (expected a level-1 heading above)"),
+            Violation::new("ORG002", 3, "Trailing whitespace"),
+            Violation::new("ORG001", 5, "Heading jumped from level 2 to level 4"),
         ];
         assert_eq!(violations, expected);
     }
@@ -382,7 +382,7 @@ mod tests {
     fn add_noqa_puts_directive_above_heading() {
         let result = add_noqa_then_check("* A\n\n*** B\n", &["ORG001", "ORG011"]);
 
-        let expected_content = "* A\n\n# noqa-next-line: ORG001, ORG011\n*** B\n";
+        let expected_content = "* A\n\n# noqa-next-line: ORG001\n*** B\n";
         assert_eq!(result, (1, expected_content.to_string(), vec![]));
     }
 

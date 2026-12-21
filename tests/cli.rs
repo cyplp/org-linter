@@ -324,6 +324,29 @@ fn report_without_check_succeeds_despite_violations() {
 }
 
 #[test]
+fn fix_keeps_crlf_line_endings_and_byte_order_mark() {
+    let dir = TempDir::new().unwrap();
+    let file_path = dir.path().join("notes.org");
+    fs::write(&file_path, "\u{FEFF}* H\r\n\r\ntext  \r\nmore\r\n").unwrap();
+
+    let fix_output = run_linter_in(dir.path(), &["--fix", "notes.org"]);
+    let check_output = run_linter_in(dir.path(), &["--check", "notes.org"]);
+
+    assert_eq!(
+        (
+            stdout_of(&fix_output),
+            fs::read_to_string(&file_path).unwrap(),
+            stdout_of(&check_output),
+        ),
+        (
+            "notes.org: fixed 1 issue(s)\n".to_string(),
+            "\u{FEFF}* H\r\n\r\ntext\r\nmore\r\n".to_string(),
+            String::new(),
+        )
+    );
+}
+
+#[test]
 fn fix_rewrites_files_found_in_directory() {
     let dir = TempDir::new().unwrap();
     let sub_dir = dir.path().join("sub");

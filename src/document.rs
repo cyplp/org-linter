@@ -2,15 +2,49 @@ use std::path::{Path, PathBuf};
 
 use crate::line_kind::{classify_lines, LineKind};
 
+/// UTF-8 byte order mark, which some Windows editors put at the start of a
+/// file. Emacs hides it from Org: it must not hide the first heading here.
+const BYTE_ORDER_MARK: &str = "\u{FEFF}";
+
+/// Line ending of a file, kept when it is written back: otherwise a single
+/// fix would rewrite every line of a Windows file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LineEnding {
+    Lf,
+    CrLf,
+}
+
+impl LineEnding {
+    /// Ending of the first line. As with rustfmt or ruff, a file mixing
+    /// both gets the first one when it is written back.
+    fn detect(text: &str) -> Self {
+        match text.find('\n') {
+            Some(newline_idx) if text[..newline_idx].ends_with('\r') => Self::CrLf,
+            _ => Self::Lf,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Lf => "\n",
+            Self::CrLf => "\r\n",
+        }
+    }
+}
+
 /// An Org file as a list of lines.
 ///
 /// The text is not stored: it is derived from the lines, so rules only edit
-/// `lines` and the written file can never be out of date.
+/// `lines` and the written file can never be out of date. Lines hold neither
+/// the line ending nor the byte order mark, which rules must not see, but
+/// which are written back as they were read.
 #[derive(Debug, Clone)]
 pub struct Document {
     pub path: PathBuf,
     pub lines: Vec<String>,
     pub ends_with_newline: bool,
+    line_ending: LineEnding,
+    has_byte_order_mark: bool,
 }
 
 impl Document {
@@ -20,12 +54,17 @@ impl Document {
     }
 
     pub fn from_content(path: PathBuf, content: String) -> Self {
-        let lines: Vec<String> = content.lines().map(|line| line.to_string()).collect();
-        let ends_with_newline = content.ends_with('\n');
+        let (has_byte_order_mark, text) = match content.strip_prefix(BYTE_ORDER_MARK) {
+            Some(text) => (true, text),
+            None => (false, content.as_str()),
+        };
+
         Self {
             path,
-            lines,
-            ends_with_newline,
+            lines: text.lines().map(str::to_string).collect(),
+            ends_with_newline: text.ends_with('\n'),
+            line_ending: LineEnding::detect(text),
+            has_byte_order_mark,
         }
     }
 
@@ -35,15 +74,19 @@ impl Document {
     }
 
     pub fn content(&self) -> String {
-        if self.lines.is_empty() {
-            return String::new();
+        let line_ending = self.line_ending.as_str();
+        let mut content = String::new();
+
+        if self.has_byte_order_mark {
+            content.push_str(BYTE_ORDER_MARK);
         }
-        let joined = self.lines.join("\n");
-        if self.ends_with_newline {
-            format!("{joined}\n")
-        } else {
-            joined
+
+        content.push_str(&self.lines.join(line_ending));
+        if self.ends_with_newline && !self.lines.is_empty() {
+            content.push_str(line_ending);
         }
+
+        content
     }
 }
 
@@ -63,6 +106,56 @@ mod tests {
         let content = "* Heading\n\nsome text".to_string();
         let doc = Document::from_content(PathBuf::from("test.org"), content.clone());
         assert_eq!(doc.content(), content);
+    }
+
+    fn document(content: &str) -> Document {
+        Document::from_content(PathBuf::from("test.org"), content.to_string())
+    }
+
+    fn owned(lines: &[&str]) -> Vec<String> {
+        lines.iter().map(|line| line.to_string()).collect()
+    }
+
+    #[test]
+    fn crlf_is_kept_out_of_lines_and_written_back() {
+        let content = "* H\r\n\r\ntext\r\n";
+        let doc = document(content);
+        assert_eq!(
+            (doc.lines.clone(), doc.content()),
+            (owned(&["* H", "", "text"]), content.to_string())
+        );
+    }
+
+    #[test]
+    fn inserted_lines_follow_the_file_line_ending() {
+        let mut doc = document("* H\r\ntext\r\n");
+        doc.lines.insert(1, String::new());
+        assert_eq!(doc.content(), "* H\r\n\r\ntext\r\n");
+    }
+
+    #[test]
+    fn mixed_line_endings_follow_the_first_one() {
+        // As rustfmt and ruff do: a fixed file gets one line ending.
+        assert_eq!(document("a\r\nb\nc\r\n").content(), "a\r\nb\r\nc\r\n");
+    }
+
+    #[test]
+    fn byte_order_mark_is_kept_out_of_lines_and_written_back() {
+        let content = "\u{FEFF}* Title\n";
+        let doc = document(content);
+        assert_eq!(
+            (doc.lines.clone(), doc.line_kinds(), doc.content()),
+            (
+                owned(&["* Title"]),
+                vec![LineKind::Heading { level: 1 }],
+                content.to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn byte_order_mark_alone_is_written_back() {
+        assert_eq!(document("\u{FEFF}").content(), "\u{FEFF}");
     }
 
     #[test]

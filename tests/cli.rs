@@ -140,7 +140,7 @@ fn config_file_sets_rule_parameters() {
     let output = run_linter_in(dir.path(), &["--select", "ORG005", "notes.org"]);
 
     assert_eq!(
-        String::from_utf8(output.stderr).unwrap(),
+        String::from_utf8(output.stdout).unwrap(),
         "notes.org:3 [ORG005] Line is 11 characters (max 10)\n"
     );
 }
@@ -164,4 +164,15 @@ fn explicit_config_must_exist() {
     let output = run_linter_in(dir.path(), &["--config", "missing.toml", "notes.org"]);
 
     assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn violations_go_to_stdout() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("notes.org"), "* H\n\ntext  \n").unwrap();
+
+    let output = run_linter_in(dir.path(), &["--select", "ORG002", "notes.org"]);
+
+    let streams = (String::from_utf8(output.stdout).unwrap(), String::from_utf8(output.stderr).unwrap());
+    assert_eq!(streams, ("notes.org:3 [ORG002] Trailing whitespace\n".to_string(), String::new()));
 }

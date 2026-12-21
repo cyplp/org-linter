@@ -44,11 +44,13 @@ impl LintResult {
         self.violations.is_empty()
     }
 
+    /// Violations are the result of the command: they go to stdout so they
+    /// can be piped, stderr being kept for errors.
     pub fn print(&self) {
         for violation in &self.violations {
             match violation.line {
-                Some(line_no) => eprintln!("{}:{} [{}] {}", self.path, line_no, violation.rule, violation.message),
-                None => eprintln!("{} [{}] {}", self.path, violation.rule, violation.message),
+                Some(line_no) => println!("{}:{} [{}] {}", self.path, line_no, violation.rule, violation.message),
+                None => println!("{} [{}] {}", self.path, violation.rule, violation.message),
             }
         }
     }
@@ -59,7 +61,7 @@ impl LintResult {
 pub fn check_file(path: &Path, options: &LintOptions) -> std::io::Result<LintResult> {
     let doc = Document::from_path(path)?;
     let noqa = NoqaMap::from_lines(&doc.lines);
-    let violations = options.enabled_rules()
+    let mut violations: Vec<Violation> = options.enabled_rules()
         .iter()
         .flat_map(|rule| {
             rule.check(&doc)
@@ -67,6 +69,9 @@ pub fn check_file(path: &Path, options: &LintOptions) -> std::io::Result<LintRes
                 .filter(|violation| !noqa.is_disabled(rule.id(), violation.line))
         })
         .collect();
+    // Read the file from top to bottom: file-level violations first, then by
+    // line. The sort is stable, so rules keep their order on a same line.
+    violations.sort_by_key(|violation| violation.line);
     Ok(LintResult { path: path.display().to_string(), violations })
 }
 
@@ -272,6 +277,23 @@ mod tests {
         };
         let enabled_ids: Vec<String> = options.enabled_rules().iter().map(|rule| rule.id().to_string()).collect();
         assert_eq!(enabled_ids, vec!["ORG003"]);
+    }
+
+    #[test]
+    fn violations_are_sorted_by_line() {
+        let dir = TempDir::new().unwrap();
+        let file_path = dir.path().join("notes.org");
+        fs::write(&file_path, "* A\n\n*** B\n\ntext  \n").unwrap();
+        let options = options_selecting(&["ORG001", "ORG002", "ORG011"]);
+
+        let violations = check_file(&file_path, &options).unwrap().violations;
+
+        let expected = vec![
+            Violation::new("ORG001", 3, "Heading jumped from level 1 to level 3"),
+            Violation::new("ORG011", 3, "Level-3 heading's direct parent is level 1 (expected level 2)"),
+            Violation::new("ORG002", 5, "Trailing whitespace"),
+        ];
+        assert_eq!(violations, expected);
     }
 
     #[test]

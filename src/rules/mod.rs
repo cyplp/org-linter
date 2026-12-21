@@ -1,4 +1,9 @@
-use crate::{document::Document, noqa::NoqaMap, violation::Violation};
+use crate::{
+    document::Document,
+    noqa::NoqaMap,
+    title_resolver::{HttpTitleResolver, OfflineTitleResolver},
+    violation::Violation,
+};
 
 /// Every lint rule implements this trait (SRP + OCP).
 pub trait Rule: Send + Sync {
@@ -50,10 +55,25 @@ pub use file_ends_newline::FileEndsNewline;
 pub use has_heading::HasHeading;
 pub use subtree_parent::SubtreeParent;
 pub use table_format::TableFormat;
-pub use bare_url::BareUrl;
+pub use bare_url::{BareUrl, TitleResolver};
 
-/// Build the default ordered list of all rules.
-pub fn all_rules() -> Vec<Box<dyn Rule>> {
+/// Choices that change how rules behave, set from the command line.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct RuleSettings {
+    /// Fix bare URLs without fetching page titles (ORG013).
+    pub is_offline: bool,
+}
+
+fn title_resolver(settings: &RuleSettings) -> Box<dyn TitleResolver> {
+    if settings.is_offline {
+        Box::new(OfflineTitleResolver)
+    } else {
+        Box::new(HttpTitleResolver::default())
+    }
+}
+
+/// Build the ordered list of all rules, the single rule registry.
+pub fn all_rules(settings: &RuleSettings) -> Vec<Box<dyn Rule>> {
     vec![
         Box::new(HeadingIncrement),
         Box::new(TrailingSpaces),
@@ -67,7 +87,7 @@ pub fn all_rules() -> Vec<Box<dyn Rule>> {
         Box::new(HasHeading),
         Box::new(SubtreeParent),
         Box::new(TableFormat),
-        Box::new(BareUrl::default()),
+        Box::new(BareUrl::new(title_resolver(settings))),
     ]
 }
 
@@ -100,7 +120,7 @@ mod tests {
 
     #[test]
     fn fixable_rules_expose_their_fix() {
-        let fixable_ids: Vec<String> = all_rules()
+        let fixable_ids: Vec<String> = all_rules(&RuleSettings::default())
             .iter()
             .filter(|rule| rule.as_fixable().is_some())
             .map(|rule| rule.id().to_string())

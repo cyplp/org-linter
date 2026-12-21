@@ -49,6 +49,7 @@ every file with the `.org` extension is linted (symbolic links are followed).
 | `--stats`            | Print an Org table of violation counts per rule                   |
 | `--select <IDS>`     | Only process these rule IDs, comma-separated (default: all rules) |
 | `--list-rules`       | List every rule with its description                              |
+| `--no-network`       | With `--fix`, do not fetch page titles for bare URLs (ORG013)     |
 | `-h`, `--help`       | Print help                                                        |
 | `-V`, `--version`    | Print version                                                     |
 
@@ -115,13 +116,17 @@ org-linter --stats ~/notes
 
 ### ORG013 and network access
 
-ORG013 ignores URLs inside `#+BEGIN_SRC`/`#+END_SRC` and
-`#+BEGIN_EXAMPLE`/`#+END_EXAMPLE` blocks.
+ORG013 ignores URLs inside source, example, export, comment and verse
+blocks, inside `=verbatim=` and `~code~`, and in `<https://...>` links.
 
 When fixing it, org-linter fetches each bare URL (3-second timeout) to use the
 page `<title>` as the link description. If the page cannot be fetched, the
-domain name is used instead. Leave it out with `--select` if you need to run
-`--fix` offline.
+domain name is used instead. Pass `--no-network` to never fetch anything and
+always use the domain:
+
+```bash
+org-linter --fix --no-network notes.org
+```
 
 ## Suppressing violations
 

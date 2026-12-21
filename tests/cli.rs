@@ -72,3 +72,25 @@ fn add_noqa_makes_check_pass_and_is_idempotent() {
     assert_eq!(fs::read_to_string(&file_path).unwrap(), content_after_first_run);
     assert_eq!(check.status.code(), Some(0));
 }
+
+#[test]
+fn fix_without_network_links_urls_with_domain() {
+    let dir = TempDir::new().unwrap();
+    let file_path = dir.path().join("notes.org");
+    fs::write(&file_path, "* H\n\nSee https://example.com/page.\n").unwrap();
+
+    let output = run_linter(&["--fix", "--no-network", "--select", "ORG013", file_path.to_str().unwrap()]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        fs::read_to_string(&file_path).unwrap(),
+        "* H\n\nSee [[https://example.com/page][example.com]].\n"
+    );
+}
+
+#[test]
+fn no_network_requires_fix() {
+    let output = run_linter(&["--no-network", "notes.org"]);
+
+    assert_eq!(output.status.code(), Some(2));
+}

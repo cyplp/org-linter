@@ -4,7 +4,7 @@ use std::path::Path;
 use crate::{
     document::Document,
     noqa::NoqaMap,
-    rules::{all_rules, Rule},
+    rules::{all_rules, Rule, RuleSettings},
     violation::Violation,
 };
 
@@ -33,7 +33,7 @@ impl LintResult {
 pub fn check_file(path: &Path, selected: &[String]) -> std::io::Result<LintResult> {
     let doc = Document::from_path(path)?;
     let noqa = NoqaMap::from_lines(&doc.lines);
-    let violations = filter_rules(selected)
+    let violations = filter_rules(selected, &RuleSettings::default())
         .iter()
         .flat_map(|rule| {
             rule.check(&doc)
@@ -46,11 +46,15 @@ pub fn check_file(path: &Path, selected: &[String]) -> std::io::Result<LintResul
 
 /// Apply selected fixable rules to a file and write it back if changed.
 /// Returns the number of fixes applied.
-pub fn fix_file(path: &Path, selected: &[String]) -> std::io::Result<usize> {
+pub fn fix_file(
+    path: &Path,
+    selected: &[String],
+    settings: &RuleSettings,
+) -> std::io::Result<usize> {
     let mut doc = Document::from_path(path)?;
     let mut total = 0;
 
-    let rules = filter_rules(selected);
+    let rules = filter_rules(selected, settings);
     for fixable in rules.iter().filter_map(|rule| rule.as_fixable()) {
         // A previous rule may have removed lines: the noqa line numbers
         // must be computed again on the current state of the document.
@@ -69,7 +73,7 @@ pub fn fix_file(path: &Path, selected: &[String]) -> std::io::Result<usize> {
 /// Returns the number of lines modified.
 pub fn add_noqa_to_file(path: &Path, selected: &[String]) -> std::io::Result<usize> {
     let mut doc = Document::from_path(path)?;
-    let violations: Vec<Violation> = filter_rules(selected)
+    let violations: Vec<Violation> = filter_rules(selected, &RuleSettings::default())
         .iter()
         .flat_map(|rule| rule.check(&doc).into_iter())
         .collect();
@@ -83,8 +87,8 @@ pub fn add_noqa_to_file(path: &Path, selected: &[String]) -> std::io::Result<usi
     Ok(count)
 }
 
-fn filter_rules(selected: &[String]) -> Vec<Box<dyn Rule>> {
-    let rules = all_rules();
+fn filter_rules(selected: &[String], settings: &RuleSettings) -> Vec<Box<dyn Rule>> {
+    let rules = all_rules(settings);
     if selected.is_empty() {
         rules
     } else {
@@ -175,7 +179,7 @@ mod tests {
         fs::write(&file_path, content).unwrap();
 
         let selected: Vec<String> = selected.iter().map(|rule_id| rule_id.to_string()).collect();
-        let fix_count = fix_file(&file_path, &selected).unwrap();
+        let fix_count = fix_file(&file_path, &selected, &RuleSettings::default()).unwrap();
 
         (fix_count, fs::read_to_string(&file_path).unwrap())
     }

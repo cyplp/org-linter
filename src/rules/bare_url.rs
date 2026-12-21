@@ -2,7 +2,8 @@ use crate::{document::Document, noqa::NoqaMap, violation::Violation};
 use super::{Rule, Fixable};
 use std::collections::HashMap;
 use std::ops::Range;
-use std::time::Duration;
+
+use crate::title_resolver::HttpTitleResolver;
 
 const URL_SCHEMES: [&str; 2] = ["http://", "https://"];
 
@@ -108,15 +109,6 @@ fn domain_from_url(url: &str) -> String {
     without_scheme.split(|ch| matches!(ch, '/' | '?' | '#')).next().unwrap_or(without_scheme).to_string()
 }
 
-fn decode_entities(text: &str) -> String {
-    text.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-}
-
 /// Make a page title usable as an Org link description.
 ///
 /// Brackets would close the `[[url][description]]` link early, and a title
@@ -130,59 +122,58 @@ fn sanitize_description(title: &str) -> String {
         .join(" ")
 }
 
-fn extract_title(html: &str) -> Option<String> {
-    // ASCII lowercasing keeps byte offsets identical to `html`, so the
-    // indices found below can slice the original text. `to_lowercase` would
-    // not: some characters change byte length (e.g. `İ`).
-    let lower = html.to_ascii_lowercase();
-    let tag_start = lower.find("<title")?;
-    let content_start = lower[tag_start..].find('>')? + tag_start + 1;
-    let content_end = lower[content_start..].find("</title>")? + content_start;
-    let title = sanitize_description(&decode_entities(&html[content_start..content_end]));
-    if title.is_empty() { None } else { Some(title) }
-}
-
-fn fetch_description(url: &str, client: &reqwest::blocking::Client, timeout: Duration) -> String {
-    client.get(url)
-        .timeout(timeout)
-        .send()
-        .ok()
-        .filter(|resp| resp.status().is_success())
-        .and_then(|resp| resp.text().ok())
-        .and_then(|html| extract_title(&html))
-        .unwrap_or_else(|| domain_from_url(url))
-}
-
-fn fix_line(
-    line: &str,
-    client: &reqwest::blocking::Client,
-    timeout: Duration,
-    cache: &mut HashMap<String, String>,
-) -> String {
-    let mut result = String::new();
-    let mut copied_until = 0;
-
-    for range in bare_url_ranges(line) {
-        let url = &line[range.clone()];
-        let description = cache
-            .entry(url.to_string())
-            .or_insert_with(|| fetch_description(url, client, timeout));
-
-        result.push_str(&line[copied_until..range.start]);
-        result.push_str(&format!("[[{url}][{description}]]"));
-        copied_until = range.end;
-    }
-
-    result.push_str(&line[copied_until..]);
-    result
+/// Port through which ORG013 gets a description for the links it creates.
+///
+/// Fetching a page is infrastructure: keeping it behind this trait lets the
+/// rule run offline and be tested without network.
+pub trait TitleResolver: Send + Sync {
+    /// Title of the page at `url`, or `None` when it cannot be obtained.
+    fn resolve(&self, url: &str) -> Option<String>;
 }
 
 pub struct BareUrl {
-    pub timeout_secs: u64,
+    resolver: Box<dyn TitleResolver>,
+}
+
+impl BareUrl {
+    pub fn new(resolver: Box<dyn TitleResolver>) -> Self {
+        Self { resolver }
+    }
+
+    /// Link description for `url`: the page title, or the domain when the
+    /// title is unavailable or empty once sanitized.
+    fn describe(&self, url: &str) -> String {
+        self.resolver
+            .resolve(url)
+            .map(|title| sanitize_description(&title))
+            .filter(|description| !description.is_empty())
+            .unwrap_or_else(|| domain_from_url(url))
+    }
+
+    fn link_bare_urls(&self, line: &str, cache: &mut HashMap<String, String>) -> String {
+        let mut result = String::new();
+        let mut copied_until = 0;
+
+        for range in bare_url_ranges(line) {
+            let url = &line[range.clone()];
+            let description = cache
+                .entry(url.to_string())
+                .or_insert_with(|| self.describe(url));
+
+            result.push_str(&line[copied_until..range.start]);
+            result.push_str(&format!("[[{url}][{description}]]"));
+            copied_until = range.end;
+        }
+
+        result.push_str(&line[copied_until..]);
+        result
+    }
 }
 
 impl Default for BareUrl {
-    fn default() -> Self { Self { timeout_secs: 3 } }
+    fn default() -> Self {
+        Self::new(Box::new(HttpTitleResolver::default()))
+    }
 }
 
 impl Rule for BareUrl {
@@ -208,8 +199,6 @@ impl Rule for BareUrl {
 
 impl Fixable for BareUrl {
     fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
-        let timeout = Duration::from_secs(self.timeout_secs);
-        let client = reqwest::blocking::Client::new();
         let mut cache = HashMap::new();
         let mut count = 0;
 
@@ -219,7 +208,7 @@ impl Fixable for BareUrl {
             if verbatim_flags[line_idx] { continue; }
             if noqa.is_disabled(self.id(), Some(line_idx + 1)) { continue; }
             if bare_url_ranges(line).is_empty() { continue; }
-            let fixed = fix_line(line, &client, timeout, &mut cache);
+            let fixed = self.link_bare_urls(line, &mut cache);
             if fixed != *line {
                 *line = fixed;
                 count += 1;
@@ -237,6 +226,21 @@ mod tests {
 
     fn doc(src: &str) -> Document {
         Document::from_content(PathBuf::from("test.org"), src.to_string())
+    }
+
+    /// Resolver answering the same title for every URL, without network.
+    struct FixedTitle(Option<&'static str>);
+
+    impl TitleResolver for FixedTitle {
+        fn resolve(&self, _url: &str) -> Option<String> {
+            self.0.map(str::to_string)
+        }
+    }
+
+    fn fixed_with_title(src: &str, title: Option<&'static str>) -> Vec<String> {
+        let mut document = doc(src);
+        BareUrl::new(Box::new(FixedTitle(title))).fix(&mut document, &NoqaMap::default());
+        document.lines
     }
 
     #[test]
@@ -290,47 +294,6 @@ mod tests {
     fn domain_from_url_with_query_and_fragment() {
         assert_eq!(domain_from_url("https://example.com?foo=bar"), "example.com");
         assert_eq!(domain_from_url("https://example.com#section"), "example.com");
-    }
-
-    #[test]
-    fn extract_title_basic() {
-        let html = "<html><head><title>Hello World</title></head></html>";
-        assert_eq!(extract_title(html), Some("Hello World".to_string()));
-    }
-
-    #[test]
-    fn extract_title_with_tag_attrs() {
-        let html = "<html><head><title lang=\"en\">My Page</title></head></html>";
-        assert_eq!(extract_title(html), Some("My Page".to_string()));
-    }
-
-    #[test]
-    fn extract_title_empty_returns_none() {
-        let html = "<html><head><title></title></head></html>";
-        assert_eq!(extract_title(html), None);
-    }
-
-    #[test]
-    fn extract_title_missing_returns_none() {
-        let html = "<html><head></head><body>No title here</body></html>";
-        assert_eq!(extract_title(html), None);
-    }
-
-    #[test]
-    fn extract_title_decodes_entities() {
-        let html = "<html><head><title>Tom &amp; Jerry</title></head></html>";
-        assert_eq!(extract_title(html), Some("Tom & Jerry".to_string()));
-    }
-
-    #[test]
-    fn fix_falls_back_to_domain_on_failure() {
-        // .invalid TLD is guaranteed non-resolvable (RFC 2606)
-        let mut document = doc("See https://this.does.not.exist.invalid/ for info.\n");
-        BareUrl { timeout_secs: 3 }.fix(&mut document, &NoqaMap::default());
-        assert_eq!(
-            document.lines[0],
-            "See [[https://this.does.not.exist.invalid/][this.does.not.exist.invalid]] for info."
-        );
     }
 
     #[test]
@@ -405,36 +368,38 @@ mod tests {
     }
 
     #[test]
+    fn fix_uses_resolved_title() {
+        let lines = fixed_with_title("See https://example.com/a for info.\n", Some("Example"));
+        assert_eq!(lines, vec!["See [[https://example.com/a][Example]] for info."]);
+    }
+
+    #[test]
+    fn fix_falls_back_to_domain_without_title() {
+        let lines = fixed_with_title("See https://example.com/a for info.\n", None);
+        assert_eq!(lines, vec!["See [[https://example.com/a][example.com]] for info."]);
+    }
+
+    #[test]
     fn fix_keeps_trailing_punctuation_outside_link() {
-        // .invalid TLD is guaranteed non-resolvable (RFC 2606)
-        let mut document = doc("See https://x.invalid/.\n");
-
-        BareUrl { timeout_secs: 3 }.fix(&mut document, &NoqaMap::default());
-
-        assert_eq!(document.lines, vec!["See [[https://x.invalid/][x.invalid]]."]);
+        let lines = fixed_with_title("See https://example.com/.\n", None);
+        assert_eq!(lines, vec!["See [[https://example.com/][example.com]]."]);
     }
 
     #[test]
-    fn extract_title_replaces_brackets() {
-        let html = "<title>[RFC] Foo [draft]</title>";
-        assert_eq!(extract_title(html), Some("(RFC) Foo (draft)".to_string()));
+    fn fix_replaces_brackets_in_title() {
+        let lines = fixed_with_title("https://a.org\n", Some("[RFC] Foo [draft]"));
+        assert_eq!(lines, vec!["[[https://a.org][(RFC) Foo (draft)]]"]);
     }
 
     #[test]
-    fn extract_title_joins_lines() {
-        let html = "<title>\n  Multi\n  line   title\n</title>";
-        assert_eq!(extract_title(html), Some("Multi line title".to_string()));
+    fn fix_joins_multiline_title() {
+        let lines = fixed_with_title("https://a.org\n", Some("\n  Multi\n  line   title\n"));
+        assert_eq!(lines, vec!["[[https://a.org][Multi line title]]"]);
     }
 
     #[test]
-    fn extract_title_after_case_changing_characters() {
-        let html = "<html lang=\"İİİ\"><title>Ünïcode</title></html>";
-        assert_eq!(extract_title(html), Some("Ünïcode".to_string()));
-    }
-
-    #[test]
-    fn extract_title_with_uppercase_tag() {
-        let html = "<TITLE>Upper</TITLE>";
-        assert_eq!(extract_title(html), Some("Upper".to_string()));
+    fn fix_falls_back_to_domain_for_blank_title() {
+        let lines = fixed_with_title("https://a.org/x\n", Some("  \n "));
+        assert_eq!(lines, vec!["[[https://a.org/x][a.org]]"]);
     }
 }

@@ -5,6 +5,7 @@ use std::process;
 
 use org_linter::{
     linter::{add_noqa_to_file, check_file, fix_file},
+    rules::{all_rules, RuleSettings},
     walker::collect_org_files,
 };
 
@@ -45,6 +46,10 @@ struct Cli {
     /// Show rule descriptions
     #[arg(long)]
     list_rules: bool,
+
+    /// With --fix, do not fetch page titles for bare URLs (ORG013): use the domain
+    #[arg(long, requires = "fix")]
+    no_network: bool,
 }
 
 fn main() {
@@ -80,7 +85,8 @@ fn main() {
     if cli.add_noqa {
         run_add_noqa(&files, selected);
     } else if cli.fix {
-        run_fix(&files, selected);
+        let settings = RuleSettings { is_offline: cli.no_network };
+        run_fix(&files, selected, &settings);
     } else if cli.stats {
         run_stats(&files, selected);
     } else {
@@ -110,9 +116,9 @@ fn run_check(files: &[PathBuf], selected: &[String]) -> bool {
     has_violations
 }
 
-fn run_fix(files: &[PathBuf], selected: &[String]) {
+fn run_fix(files: &[PathBuf], selected: &[String], settings: &RuleSettings) {
     for path in files {
-        match fix_file(path, selected) {
+        match fix_file(path, selected, settings) {
             Ok(0) => {}
             Ok(fix_count) => println!("{}: fixed {fix_count} issue(s)", path.display()),
             Err(err) => eprintln!("{}: error: {err}", path.display()),
@@ -177,10 +183,9 @@ fn print_org_stats_table(counts: &HashMap<String, usize>) {
 }
 
 fn print_rules() {
-    use org_linter::rules::all_rules;
     println!("{:<8} {}", "ID", "Description");
     println!("{}", "-".repeat(60));
-    for rule in all_rules() {
+    for rule in all_rules(&RuleSettings::default()) {
         println!("{:<8} {}", rule.id(), rule.description());
     }
 }

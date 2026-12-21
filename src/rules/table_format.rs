@@ -3,17 +3,11 @@ use crate::{document::Document, line_kind::LineKind, noqa::NoqaMap, violation::V
 use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
 
-fn is_table_row(line: &str) -> bool {
-    line.trim_start().starts_with('|')
-}
-
+/// A horizontal rule of the table. Like Org (`org-table-hline-regexp`), only
+/// the start of the row counts: guessing from its characters would turn a
+/// row of empty or `-` cells into a rule, and `--fix` would erase it.
 fn is_separator_row(line: &str) -> bool {
-    if !is_table_row(line) {
-        return false;
-    }
-    line.trim_start()
-        .chars()
-        .all(|ch| matches!(ch, '|' | '-' | '+' | ' '))
+    line.trim_start().starts_with("|-")
 }
 
 fn leading_whitespace(line: &str) -> &str {
@@ -329,6 +323,42 @@ mod tests {
         assert_eq!(
             document.lines,
             vec!["| only column |", "|-------------|", "| data        |"]
+        );
+    }
+
+    #[test]
+    fn separator_rows_start_with_pipe_dash() {
+        // As for Org (`org-table-hline-regexp`), only the start of the row
+        // counts: `|-5 | 3 |` is a rule, a row of `-` cells is data.
+        let rows = [
+            "|---+---|",
+            "  |-",
+            "| - | - |",
+            "|   |   |",
+            "|",
+            "|+--+|",
+            "|-5 | 3 |",
+        ];
+
+        let are_separators = rows.map(is_separator_row);
+
+        assert_eq!(
+            are_separators,
+            [true, true, false, false, false, false, true]
+        );
+    }
+
+    #[test]
+    fn rows_of_empty_or_dash_cells_are_data() {
+        let content = "| a | b |\n|   |   |\n| - | - |\n| c | d |\n";
+        let mut document = doc(content);
+
+        let violations = TableFormat.check(&document);
+        let fix_count = TableFormat.fix(&mut document, &NoqaMap::default());
+
+        assert_eq!(
+            (violations, fix_count, document.content()),
+            (vec![], 0, content.to_string())
         );
     }
 

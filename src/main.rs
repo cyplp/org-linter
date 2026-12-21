@@ -8,6 +8,9 @@ use org_linter::{
     walker::collect_org_files,
 };
 
+/// Exit status for invalid invocations, distinct from `1` (violations found).
+const USAGE_ERROR_EXIT_CODE: i32 = 2;
+
 #[derive(Parser)]
 #[command(
     name = "org-linter",
@@ -50,6 +53,15 @@ fn main() {
     if cli.list_rules {
         print_rules();
         return;
+    }
+
+    // A mistyped path must not look like a clean run, especially in CI.
+    let missing_paths: Vec<&PathBuf> = cli.paths.iter().filter(|path| !path.exists()).collect();
+    if !missing_paths.is_empty() {
+        for missing_path in missing_paths {
+            eprintln!("{}: no such file or directory", missing_path.display());
+        }
+        process::exit(USAGE_ERROR_EXIT_CODE);
     }
 
     let files: Vec<PathBuf> = cli

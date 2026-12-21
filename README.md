@@ -54,6 +54,8 @@ every file with the `.org` extension is linted (symbolic links are followed).
 
 `--check`, `--fix`, `--add-noqa` and `--stats` are mutually exclusive.
 
+A path that does not exist is an error: org-linter exits with status `2`.
+
 ### Examples
 
 Lint a whole notes directory:

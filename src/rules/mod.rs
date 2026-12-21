@@ -127,6 +127,77 @@ pub fn heading_levels(doc: &Document) -> Vec<Option<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+
+    /// Documents mixing every fixable problem, including the cases that
+    /// broke fixes before: accents, wide characters, indentation, blocks.
+    const MESSY_DOCUMENTS: [&str; 5] = [
+        "* H  \n\n\n\ntext\twith tab \nSee https://a.org. and =https://b.org=\n\n\n",
+        "* Café\n\n- item\n  | é | ab |\n  |-+-|\n  | x | 日本 |\n\n|a|b|\n| ccc |\n",
+        "* H\n\n#+BEGIN_SRC makefile\nall:\n\techo  \n\n\n#+END_SRC\n\t\nend",
+        "\n\n\n",
+        "* H\nSCHEDULED: <2026-12-20 Sun>  \n:LOGBOOK:\n- note\t\n:END:\n\n<https://c.org> https://d.org/x?q=1,\n",
+    ];
+
+    fn offline_fixable_rules() -> Vec<Box<dyn Rule>> {
+        let settings = RuleSettings { is_offline: true, ..RuleSettings::default() };
+        all_rules(&settings)
+            .into_iter()
+            .filter(|rule| rule.as_fixable().is_some())
+            .collect()
+    }
+
+    fn messy_document(index: usize) -> Document {
+        Document::from_content(PathBuf::from("test.org"), MESSY_DOCUMENTS[index].to_string())
+    }
+
+    /// Outcome of fixing twice with one rule: what the check still reports
+    /// after the first fix, and how many fixes the second run makes.
+    fn fix_twice(rule: &dyn Rule, document: &mut Document) -> (Vec<Violation>, usize) {
+        let fixable = rule.as_fixable().unwrap();
+        fixable.fix(document, &NoqaMap::default());
+        let remaining = rule.check(document);
+        let second_fix_count = fixable.fix(document, &NoqaMap::default());
+        (remaining, second_fix_count)
+    }
+
+    #[test]
+    fn messy_documents_exercise_every_fixable_rule() {
+        let untested_ids: Vec<String> = offline_fixable_rules()
+            .iter()
+            .filter(|rule| (0..MESSY_DOCUMENTS.len()).all(|index| rule.check(&messy_document(index)).is_empty()))
+            .map(|rule| rule.id().to_string())
+            .collect();
+        assert_eq!(untested_ids, Vec::<String>::new());
+    }
+
+    #[test]
+    fn each_fix_is_complete_and_idempotent() {
+        for rule in offline_fixable_rules() {
+            for document_index in 0..MESSY_DOCUMENTS.len() {
+                let mut document = messy_document(document_index);
+
+                let outcome = fix_twice(rule.as_ref(), &mut document);
+
+                assert_eq!(outcome, (vec![], 0), "{} on document {document_index}", rule.id());
+            }
+        }
+    }
+
+    #[test]
+    fn fixing_all_rules_in_order_leaves_no_fixable_violation() {
+        let rules = offline_fixable_rules();
+        for document_index in 0..MESSY_DOCUMENTS.len() {
+            let mut document = messy_document(document_index);
+
+            for rule in &rules {
+                rule.as_fixable().unwrap().fix(&mut document, &NoqaMap::default());
+            }
+            let remaining: Vec<Violation> = rules.iter().flat_map(|rule| rule.check(&document)).collect();
+
+            assert_eq!(remaining, vec![], "document {document_index}");
+        }
+    }
 
     #[test]
     fn fixable_rules_expose_their_fix() {

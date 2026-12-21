@@ -1,12 +1,26 @@
 use crate::{document::Document, violation::Violation};
 use super::{Rule, heading_level};
 
-/// ORG008 – The first non-blank, non-directive line should be a heading or #+TITLE.
+/// ORG008 – The first content line should be a heading or #+TITLE.
+///
+/// Blank lines and Org comments are not content: a file may start with a
+/// licence header or the `# noqa:` directive added by `--add-noqa`.
 pub struct FirstLineHeading;
 
 fn is_directive(line: &str) -> bool {
     let trimmed = line.trim_start();
     trimmed.starts_with("#+") || trimmed.starts_with("#!")
+}
+
+/// An Org comment is a `#` alone or followed by a space, at the start of the
+/// line (indentation allowed).
+fn is_comment(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    trimmed == "#" || trimmed.starts_with("# ")
+}
+
+fn is_content(line: &str) -> bool {
+    !line.trim().is_empty() && !is_comment(line)
 }
 
 impl Rule for FirstLineHeading {
@@ -18,8 +32,7 @@ impl Rule for FirstLineHeading {
             return vec![];
         }
 
-        // Find first non-blank line
-        let first = doc.lines.iter().enumerate().find(|(_, line)| !line.trim().is_empty());
+        let first = doc.lines.iter().enumerate().find(|(_, line)| is_content(line));
         let Some((line_idx, line)) = first else { return vec![] };
 
         if heading_level(line).is_some() || is_directive(line) {
@@ -66,5 +79,33 @@ mod tests {
     fn empty_file_ok() {
         let document = doc("");
         assert!(FirstLineHeading.check(&document).is_empty());
+    }
+
+    #[test]
+    fn comments_before_heading_are_not_content() {
+        let document = doc("# noqa: ORG010\n#\n  # licence header\n* Heading\n");
+        assert_eq!(FirstLineHeading.check(&document), vec![]);
+    }
+
+    #[test]
+    fn hash_without_space_is_content() {
+        let document = doc("#tag\n* Heading\n");
+        let expected = vec![Violation::new(
+            "ORG008",
+            1,
+            "First content line should be a heading or #+TITLE",
+        )];
+        assert_eq!(FirstLineHeading.check(&document), expected);
+    }
+
+    #[test]
+    fn text_after_comment_is_reported() {
+        let document = doc("# comment\ntext\n");
+        let expected = vec![Violation::new(
+            "ORG008",
+            2,
+            "First content line should be a heading or #+TITLE",
+        )];
+        assert_eq!(FirstLineHeading.check(&document), expected);
     }
 }

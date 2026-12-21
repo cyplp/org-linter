@@ -1,20 +1,24 @@
 use clap::Parser;
 use std::collections::HashMap;
+use std::fmt::Display;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process;
 
 use org_linter::{
     config::{discover, Config, ConfigError},
-    linter::{add_noqa_to_file, check_file, fix_file, LintOptions},
+    linter::{add_noqa_to_file, check_file, fix_file, FileError, LintOptions},
     output::QuietWhenClosed,
     rules::{all_rules, RuleSettings},
     walker::collect_org_files,
 };
 
-/// Exit status when the command cannot do what was asked (invalid
-/// invocation, output that cannot be written), distinct from `1`
-/// (violations found).
+/// Exit status when `--check` finds violations.
+const VIOLATIONS_EXIT_CODE: i32 = 1;
+
+/// Exit status when the command cannot do all that was asked (invalid
+/// invocation, file or directory that cannot be read or written, output
+/// that cannot be written), distinct from `1` (violations found).
 const ERROR_EXIT_CODE: i32 = 2;
 
 /// `eprintln!` that never panics.
@@ -26,6 +30,39 @@ macro_rules! print_stderr {
         use std::io::Write as _;
         let _ = writeln!(std::io::stderr(), $($arg)*);
     }};
+}
+
+/// What a run met, besides its output, that decides its exit status.
+#[derive(Default)]
+struct RunStatus {
+    has_violations: bool,
+    has_errors: bool,
+}
+
+impl RunStatus {
+    /// Report on stderr what could not be processed. The run goes on with
+    /// the other files, but ends with an error status.
+    fn report_error(&mut self, message: impl Display) {
+        print_stderr!("{message}");
+        self.has_errors = true;
+    }
+
+    fn report_file_error(&mut self, path: &Path, error: &FileError) {
+        self.report_error(format_args!("{}: {error}", path.display()));
+    }
+
+    /// Errors prevail over violations: the violations of a file that could
+    /// not be read are unknown, and a file that could not be fixed must not
+    /// pass for a fixed one.
+    fn exit_code(&self, is_check: bool) -> i32 {
+        if self.has_errors {
+            ERROR_EXIT_CODE
+        } else if is_check && self.has_violations {
+            VIOLATIONS_EXIT_CODE
+        } else {
+            0
+        }
+    }
 }
 
 #[derive(Parser)]
@@ -108,15 +145,12 @@ fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
         return Ok(ERROR_EXIT_CODE);
     }
 
-    let files: Vec<PathBuf> = cli
-        .paths
-        .iter()
-        .flat_map(|dir_path| collect_org_files(dir_path))
-        .collect();
+    let mut status = RunStatus::default();
+    let files = collect_files(&cli.paths, &mut status);
 
     if files.is_empty() {
         print_stderr!("No .org files found.");
-        return Ok(0);
+        return Ok(status.exit_code(cli.check));
     }
 
     let config = match load_config(cli.config.as_deref()) {
@@ -148,18 +182,28 @@ fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
     }
 
     if cli.add_noqa {
-        run_add_noqa(&files, &options, out)?;
+        run_add_noqa(&files, &options, out, &mut status)?;
     } else if cli.fix {
-        run_fix(&files, &options, out)?;
+        run_fix(&files, &options, out, &mut status)?;
     } else if cli.stats {
-        run_stats(&files, &options, out)?;
+        run_stats(&files, &options, out, &mut status)?;
     } else {
-        let has_violations = run_check(&files, &options, out)?;
-        if cli.check && has_violations {
-            return Ok(1);
+        run_check(&files, &options, out, &mut status)?;
+    }
+    Ok(status.exit_code(cli.check))
+}
+
+/// The `.org` files under `paths`. What cannot be looked into is reported:
+/// the files it holds are missing from the run.
+fn collect_files(paths: &[PathBuf], status: &mut RunStatus) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for found in paths.iter().flat_map(|path| collect_org_files(path)) {
+        match found {
+            Ok(file_path) => files.push(file_path),
+            Err(walk_error) => status.report_error(walk_error),
         }
     }
-    Ok(0)
+    files
 }
 
 /// The configuration given with `--config`, else the one found from the
@@ -186,37 +230,48 @@ fn lint_options(cli: &Cli, config: &Config) -> LintOptions {
     }
 }
 
-fn run_check(files: &[PathBuf], options: &LintOptions, out: &mut impl Write) -> io::Result<bool> {
-    let mut has_violations = false;
+fn run_check(
+    files: &[PathBuf],
+    options: &LintOptions,
+    out: &mut impl Write,
+    status: &mut RunStatus,
+) -> io::Result<()> {
     for path in files {
         match check_file(path, options) {
             Ok(result) => {
                 result.print(out)?;
                 if !result.is_clean() {
-                    has_violations = true;
+                    status.has_violations = true;
                 }
             }
-            Err(err) => {
-                print_stderr!("{}: error reading file: {err}", path.display());
-                has_violations = true;
-            }
-        }
-    }
-    Ok(has_violations)
-}
-
-fn run_fix(files: &[PathBuf], options: &LintOptions, out: &mut impl Write) -> io::Result<()> {
-    for path in files {
-        match fix_file(path, options) {
-            Ok(0) => {}
-            Ok(fix_count) => writeln!(out, "{}: fixed {fix_count} issue(s)", path.display())?,
-            Err(err) => print_stderr!("{}: error: {err}", path.display()),
+            Err(err) => status.report_file_error(path, &err),
         }
     }
     Ok(())
 }
 
-fn run_add_noqa(files: &[PathBuf], options: &LintOptions, out: &mut impl Write) -> io::Result<()> {
+fn run_fix(
+    files: &[PathBuf],
+    options: &LintOptions,
+    out: &mut impl Write,
+    status: &mut RunStatus,
+) -> io::Result<()> {
+    for path in files {
+        match fix_file(path, options) {
+            Ok(0) => {}
+            Ok(fix_count) => writeln!(out, "{}: fixed {fix_count} issue(s)", path.display())?,
+            Err(err) => status.report_file_error(path, &err),
+        }
+    }
+    Ok(())
+}
+
+fn run_add_noqa(
+    files: &[PathBuf],
+    options: &LintOptions,
+    out: &mut impl Write,
+    status: &mut RunStatus,
+) -> io::Result<()> {
     for path in files {
         match add_noqa_to_file(path, options) {
             Ok(0) => {}
@@ -225,13 +280,18 @@ fn run_add_noqa(files: &[PathBuf], options: &LintOptions, out: &mut impl Write) 
                 "{}: added {noqa_count} noqa comment(s)",
                 path.display()
             )?,
-            Err(err) => print_stderr!("{}: error: {err}", path.display()),
+            Err(err) => status.report_file_error(path, &err),
         }
     }
     Ok(())
 }
 
-fn run_stats(files: &[PathBuf], options: &LintOptions, out: &mut impl Write) -> io::Result<()> {
+fn run_stats(
+    files: &[PathBuf],
+    options: &LintOptions,
+    out: &mut impl Write,
+    status: &mut RunStatus,
+) -> io::Result<()> {
     let mut counts: HashMap<String, usize> = HashMap::new();
     for path in files {
         match check_file(path, options) {
@@ -240,7 +300,7 @@ fn run_stats(files: &[PathBuf], options: &LintOptions, out: &mut impl Write) -> 
                     *counts.entry(violation.rule).or_insert(0) += 1;
                 }
             }
-            Err(err) => print_stderr!("{}: error reading file: {err}", path.display()),
+            Err(err) => status.report_file_error(path, &err),
         }
     }
     print_org_stats_table(&counts, out)

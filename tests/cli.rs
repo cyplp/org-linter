@@ -296,6 +296,115 @@ fn closed_stdout_keeps_exit_status_without_panic() {
     assert_eq!((output.status.code(), stderr), (Some(1), String::new()));
 }
 
+/// Latin-1 text: org-linter only reads UTF-8.
+const LATIN1_CONTENT: &[u8] = b"* Caf\xe9\n";
+
+#[test]
+fn unreadable_file_is_an_error_in_every_mode() {
+    let dir = TempDir::new().unwrap();
+    let file_path = dir.path().join("latin1.org");
+    fs::write(&file_path, LATIN1_CONTENT).unwrap();
+    let path_arg = file_path.to_str().unwrap();
+
+    let results: Vec<(Option<i32>, String)> = [
+        None,
+        Some("--check"),
+        Some("--fix"),
+        Some("--add-noqa"),
+        Some("--stats"),
+    ]
+    .into_iter()
+    .map(|mode| {
+        let args: Vec<&str> = mode.into_iter().chain([path_arg]).collect();
+        let output = run_linter(&args);
+        (
+            output.status.code(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    })
+    .collect();
+
+    let expected = (
+        Some(2),
+        format!("{path_arg}: error reading file: stream did not contain valid UTF-8\n"),
+    );
+    assert_eq!(results, vec![expected; 5]);
+}
+
+#[test]
+fn errors_prevail_over_violations() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("latin1.org"), LATIN1_CONTENT).unwrap();
+    fs::write(dir.path().join("notes.org"), "* A\n* B\n").unwrap();
+
+    let output = run_linter_in(dir.path(), &["--check", "--select", "ORG007", "."]);
+
+    assert_eq!(
+        (output.status.code(), stdout_of(&output)),
+        (
+            Some(2),
+            "./notes.org:2 [ORG007] Multiple top-level headings in the same document\n".to_string()
+        )
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn fix_fails_when_a_file_cannot_be_written() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = TempDir::new().unwrap();
+    let file_path = dir.path().join("read-only.org");
+    let content = "* H\n\ntext  \n";
+    fs::write(&file_path, content).unwrap();
+    fs::set_permissions(&file_path, fs::Permissions::from_mode(0o444)).unwrap();
+    let path_arg = file_path.to_str().unwrap();
+
+    let output = run_linter(&["--fix", path_arg]);
+
+    assert_eq!(
+        (
+            output.status.code(),
+            String::from_utf8(output.stderr.clone()).unwrap(),
+            stdout_of(&output),
+            fs::read_to_string(&file_path).unwrap()
+        ),
+        (
+            Some(2),
+            format!("{path_arg}: error writing file: Permission denied (os error 13)\n"),
+            String::new(),
+            content.to_string()
+        )
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn unreadable_directory_fails_check() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("notes.org"), "* H\n").unwrap();
+    let private_dir = dir.path().join("private");
+    fs::create_dir(&private_dir).unwrap();
+    fs::set_permissions(&private_dir, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let output = run_linter_in(dir.path(), &["--check", "."]);
+    // Before asserting, so that the temporary directory can be removed.
+    fs::set_permissions(&private_dir, fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert_eq!(
+        (
+            output.status.code(),
+            String::from_utf8(output.stderr).unwrap()
+        ),
+        (
+            Some(2),
+            "./private: Permission denied (os error 13)\n".to_string()
+        )
+    );
+}
+
 #[test]
 fn file_level_violation_has_no_line_number() {
     let dir = TempDir::new().unwrap();

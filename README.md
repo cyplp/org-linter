@@ -38,7 +38,9 @@ org-linter [OPTIONS] <PATHS>...
 ```
 
 `PATHS` can be files or directories. Directories are walked recursively and
-every file with the `.org` extension is linted (symbolic links are followed).
+every file with the `.org` extension is linted. Symbolic links are followed,
+except broken links to files other than `.org` ones and links back to a
+parent directory, which are skipped since no Org file can be behind them.
 
 | Option               | Description                                                       |
 |----------------------|-------------------------------------------------------------------|
@@ -57,7 +59,19 @@ every file with the `.org` extension is linted (symbolic links are followed).
 
 `--check`, `--fix`, `--add-noqa` and `--stats` are mutually exclusive.
 
-A path that does not exist is an error: org-linter exits with status `2`.
+### Exit status
+
+| Status | Meaning                                                    |
+|--------|------------------------------------------------------------|
+| `0`    | Success (violations only change the status with `--check`) |
+| `1`    | `--check` found violations                                 |
+| `2`    | Error, reported on stderr                                  |
+
+An invalid option or configuration, or a path that does not exist, stops
+org-linter before it reads any file. A file or directory that cannot be
+read, or a fixed file that cannot be written back, does not: the other
+files are still processed, but the status is `2` even when violations
+were found, since those of the file in error are unknown.
 
 ## Configuration
 

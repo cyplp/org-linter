@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::io::{self, Write};
 use std::path::Path;
 
@@ -68,6 +69,26 @@ impl LintOptions {
     }
 }
 
+/// Why a file could not be linted, fixed or annotated.
+#[derive(Debug)]
+pub enum FileError {
+    /// The file could not be read, or is not UTF-8 text.
+    Read(io::Error),
+    /// The file was read, but its changes could not be written back.
+    Write(io::Error),
+}
+
+impl fmt::Display for FileError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Read(err) => write!(formatter, "error reading file: {err}"),
+            Self::Write(err) => write!(formatter, "error writing file: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for FileError {}
+
 pub struct LintResult {
     pub path: String,
     pub violations: Vec<Violation>,
@@ -100,8 +121,8 @@ impl LintResult {
 
 /// Run selected rules on a single file and return violations (noqa-filtered).
 /// Pass an empty slice to run all rules.
-pub fn check_file(path: &Path, options: &LintOptions) -> std::io::Result<LintResult> {
-    let doc = Document::from_path(path)?;
+pub fn check_file(path: &Path, options: &LintOptions) -> Result<LintResult, FileError> {
+    let doc = Document::from_path(path).map_err(FileError::Read)?;
     let noqa = NoqaMap::from_lines(&doc.lines);
     let mut violations: Vec<Violation> = options
         .enabled_rules()
@@ -123,12 +144,12 @@ pub fn check_file(path: &Path, options: &LintOptions) -> std::io::Result<LintRes
 
 /// Apply selected fixable rules to a file and write it back if changed.
 /// Returns the number of fixes applied.
-pub fn fix_file(path: &Path, options: &LintOptions) -> std::io::Result<usize> {
-    let mut doc = Document::from_path(path)?;
+pub fn fix_file(path: &Path, options: &LintOptions) -> Result<usize, FileError> {
+    let mut doc = Document::from_path(path).map_err(FileError::Read)?;
     let total = fix_all(&options.enabled_rules(), &mut doc);
 
     if total > 0 {
-        std::fs::write(path, doc.content())?;
+        std::fs::write(path, doc.content()).map_err(FileError::Write)?;
     }
     Ok(total)
 }
@@ -136,8 +157,8 @@ pub fn fix_file(path: &Path, options: &LintOptions) -> std::io::Result<usize> {
 /// Add `# noqa: RULE` comments to every line that violates a selected rule.
 /// File-level violations produce a directive at the top of the file.
 /// Returns the number of lines modified.
-pub fn add_noqa_to_file(path: &Path, options: &LintOptions) -> std::io::Result<usize> {
-    let mut doc = Document::from_path(path)?;
+pub fn add_noqa_to_file(path: &Path, options: &LintOptions) -> Result<usize, FileError> {
+    let mut doc = Document::from_path(path).map_err(FileError::Read)?;
     let violations: Vec<Violation> = options
         .enabled_rules()
         .iter()
@@ -148,7 +169,7 @@ pub fn add_noqa_to_file(path: &Path, options: &LintOptions) -> std::io::Result<u
     }
     let count = apply_noqa_comments(&mut doc, &violations);
     if count > 0 {
-        std::fs::write(path, doc.content())?;
+        std::fs::write(path, doc.content()).map_err(FileError::Write)?;
     }
     Ok(count)
 }

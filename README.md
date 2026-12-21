@@ -69,6 +69,10 @@ Every setting is optional:
 # Rules never run (the --ignore option adds to this list)
 ignore = ["ORG007"]
 
+[ORG003]
+tab_width = 4           # default: 8, like Org mode; tabs become spaces up to
+                        # the next tab stop with --fix
+
 [ORG004]
 max_blank_lines = 2     # default: 1
 

@@ -3,6 +3,9 @@
 //! ```toml
 //! ignore = ["ORG007"]
 //!
+//! [ORG003]
+//! tab_width = 4
+//!
 //! [ORG004]
 //! max_blank_lines = 2
 //!
@@ -31,12 +34,20 @@ pub struct Config {
     /// Rule IDs never run.
     #[serde(default)]
     pub ignore: Vec<String>,
+    #[serde(default, rename = "ORG003")]
+    pub hard_tabs: HardTabsConfig,
     #[serde(default, rename = "ORG004")]
     pub blank_lines: BlankLinesConfig,
     #[serde(default, rename = "ORG005")]
     pub line_length: LineLengthConfig,
     #[serde(default, rename = "ORG013")]
     pub bare_url: BareUrlConfig,
+}
+
+#[derive(Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HardTabsConfig {
+    pub tab_width: Option<usize>,
 }
 
 #[derive(Debug, Default, PartialEq, Deserialize)]
@@ -94,6 +105,7 @@ impl Config {
     /// Settings overridden by what this configuration sets.
     pub fn apply_to(&self, settings: RuleSettings) -> RuleSettings {
         RuleSettings {
+            tab_width: self.hard_tabs.tab_width.unwrap_or(settings.tab_width),
             max_blank_lines: self.blank_lines.max_blank_lines.unwrap_or(settings.max_blank_lines),
             max_line_length: self.line_length.max_line_length.unwrap_or(settings.max_line_length),
             title_timeout: self
@@ -133,12 +145,13 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let path = write_config(
             dir.path(),
-            "ignore = [\"ORG007\"]\n[ORG004]\nmax_blank_lines = 2\n\
+            "ignore = [\"ORG007\"]\n[ORG003]\ntab_width = 4\n[ORG004]\nmax_blank_lines = 2\n\
              [ORG005]\nmax_line_length = 100\n[ORG013]\ntimeout_secs = 5\n",
         );
 
         let expected = Config {
             ignore: vec!["ORG007".to_string()],
+            hard_tabs: HardTabsConfig { tab_width: Some(4) },
             blank_lines: BlankLinesConfig { max_blank_lines: Some(2) },
             line_length: LineLengthConfig { max_line_length: Some(100) },
             bare_url: BareUrlConfig { timeout_secs: Some(5) },

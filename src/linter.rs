@@ -471,7 +471,7 @@ mod tests {
 
         let result = fix_content(content, &["ORG003"]);
 
-        assert_eq!(result, (1, "* H\n\nkeep\t # noqa: ORG003\nfix    me\n".to_string()));
+        assert_eq!(result, (1, "* H\n\nkeep\t # noqa: ORG003\nfix     me\n".to_string()));
     }
 
     #[test]

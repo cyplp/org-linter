@@ -66,6 +66,8 @@ pub use bare_url::{BareUrl, TitleResolver};
 pub struct RuleSettings {
     /// Fix bare URLs without fetching page titles (ORG013).
     pub is_offline: bool,
+    /// Columns between tab stops, to replace tabs (ORG003).
+    pub tab_width: usize,
     /// Consecutive blank lines allowed (ORG004).
     pub max_blank_lines: usize,
     /// Longest line allowed, in characters (ORG005).
@@ -79,6 +81,7 @@ impl Default for RuleSettings {
     fn default() -> Self {
         Self {
             is_offline: false,
+            tab_width: HardTabs::default().tab_width,
             max_blank_lines: MultipleBlankLines::default().max,
             max_line_length: LineLength::default().max_len,
             title_timeout: DEFAULT_TITLE_TIMEOUT,
@@ -99,7 +102,7 @@ pub fn all_rules(settings: &RuleSettings) -> Vec<Box<dyn Rule>> {
     vec![
         Box::new(HeadingIncrement),
         Box::new(TrailingSpaces),
-        Box::new(HardTabs),
+        Box::new(HardTabs { tab_width: settings.tab_width }),
         Box::new(MultipleBlankLines { max: settings.max_blank_lines }),
         Box::new(LineLength { max_len: settings.max_line_length }),
         Box::new(HeadingBlankLines),

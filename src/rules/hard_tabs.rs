@@ -1,8 +1,41 @@
+use unicode_width::UnicodeWidthChar;
+
 use crate::{document::Document, noqa::NoqaMap, violation::Violation};
 use super::{Rule, Fixable};
 
+/// Org mode forces `tab-width` to 8 in its buffers.
+pub const DEFAULT_TAB_WIDTH: usize = 8;
+
 /// ORG003 – No hard tab characters.
-pub struct HardTabs;
+pub struct HardTabs {
+    pub tab_width: usize,
+}
+
+impl Default for HardTabs {
+    fn default() -> Self {
+        Self { tab_width: DEFAULT_TAB_WIDTH }
+    }
+}
+
+/// Replace each tab with the spaces reaching the next tab stop, so text
+/// aligned in columns stays aligned as Emacs displayed it.
+fn expand_tabs(line: &str, tab_width: usize) -> String {
+    // A configured width of 0 would divide by zero: treat it as 1.
+    let tab_width = tab_width.max(1);
+    let mut expanded = String::with_capacity(line.len());
+    let mut column = 0;
+    for ch in line.chars() {
+        if ch == '\t' {
+            let space_count = tab_width - column % tab_width;
+            expanded.push_str(&" ".repeat(space_count));
+            column += space_count;
+        } else {
+            expanded.push(ch);
+            column += ch.width().unwrap_or(0);
+        }
+    }
+    expanded
+}
 
 impl Rule for HardTabs {
     fn id(&self) -> &str { "ORG003" }
@@ -31,7 +64,7 @@ impl Fixable for HardTabs {
         for (line_idx, line) in doc.lines.iter_mut().enumerate() {
             let is_fixable = !line_kinds[line_idx].is_verbatim() && !noqa.is_disabled(self.id(), Some(line_idx + 1));
             if is_fixable && line.contains('\t') {
-                *line = line.replace('\t', "    ");
+                *line = expand_tabs(line, self.tab_width);
                 count += 1;
             }
         }
@@ -52,17 +85,35 @@ mod tests {
     #[test]
     fn detects_tab() {
         let document = doc("* H\n\tcontent\n");
-        let violations = HardTabs.check(&document);
+        let violations = HardTabs::default().check(&document);
         assert_eq!(violations.len(), 1);
         assert_eq!(violations[0].line, Some(2));
     }
 
+    fn expanded(src: &str, tab_width: usize) -> Vec<String> {
+        let mut document = doc(src);
+        HardTabs { tab_width }.fix(&mut document, &NoqaMap::default());
+        document.lines
+    }
+
     #[test]
-    fn fix_replaces_tabs() {
-        let mut document = doc("\tindented\n");
-        HardTabs.fix(&mut document, &NoqaMap::default());
-        assert!(!document.lines[0].contains('\t'));
-        assert!(document.lines[0].starts_with("    "));
+    fn fix_expands_to_next_tab_stop() {
+        assert_eq!(expanded("\tindented\na\tb\nabcdefgh\tc\n", 8), vec!["        indented", "a       b", "abcdefgh        c"]);
+    }
+
+    #[test]
+    fn fix_keeps_columns_aligned() {
+        assert_eq!(expanded("ab\t1\nabcd\t2\n", 4), vec!["ab  1", "abcd    2"]);
+    }
+
+    #[test]
+    fn zero_tab_width_is_one_column() {
+        assert_eq!(expanded("a\tb\n", 0), vec!["a b"]);
+    }
+
+    #[test]
+    fn fix_counts_wide_characters_as_two_columns() {
+        assert_eq!(expanded("日本\tx\n", 8), vec!["日本    x"]);
     }
 
     #[test]
@@ -70,8 +121,8 @@ mod tests {
         let content = "* H\n\n#+BEGIN_SRC makefile\nall:\n\techo hi\n#+END_SRC\n";
         let mut document = doc(content);
 
-        assert_eq!(HardTabs.check(&document), vec![]);
-        assert_eq!(HardTabs.fix(&mut document, &NoqaMap::default()), 0);
+        assert_eq!(HardTabs::default().check(&document), vec![]);
+        assert_eq!(HardTabs::default().fix(&mut document, &NoqaMap::default()), 0);
         assert_eq!(document.content(), content);
     }
 }

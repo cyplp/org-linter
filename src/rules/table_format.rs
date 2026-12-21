@@ -1,6 +1,7 @@
 use crate::{document::Document, noqa::NoqaMap, violation::Violation};
 use super::{Rule, Fixable};
 use std::ops::Range;
+use unicode_width::UnicodeWidthStr;
 
 fn is_table_row(line: &str) -> bool {
     line.trim_start().starts_with('|')
@@ -42,7 +43,9 @@ fn compute_col_widths(lines: &[String], block: &Range<usize>) -> Vec<usize> {
     for line in &lines[block.start..block.end] {
         if is_separator_row(line) { continue; }
         for (col, cell) in parse_cells(line).iter().enumerate() {
-            let content_width = cell.trim().len();
+            // Columns are measured in display width, like Emacs does when it aligns
+            // a table: byte length miscounts accents, char count miscounts CJK.
+            let content_width = cell.trim().width();
             if col >= widths.len() { widths.resize(col + 1, 0); }
             if content_width > widths[col] { widths[col] = content_width; }
         }
@@ -54,7 +57,9 @@ fn format_data_row(cells: &[String], widths: &[usize]) -> String {
     let mut out = String::from("|");
     for (col, &col_width) in widths.iter().enumerate() {
         let content = cells.get(col).map(|raw_cell| raw_cell.trim().to_string()).unwrap_or_default();
-        out.push_str(&format!(" {:<width$} |", content, width = col_width));
+        // `format!` pads by char count, which is not the display width.
+        let padding = " ".repeat(col_width.saturating_sub(content.width()));
+        out.push_str(&format!(" {content}{padding} |"));
     }
     out
 }
@@ -97,10 +102,10 @@ impl Rule for TableFormat {
                                 format!("Column {} cell missing surrounding spaces", col + 1)));
                             break;
                         }
-                        if cell.len() != widths[col] + 2 {
+                        if cell.width() != widths[col] + 2 {
                             violations.push(Violation::new(self.id(), line_no,
                                 format!("Column {} cell width {} != expected {}",
-                                    col + 1, cell.len(), widths[col] + 2)));
+                                    col + 1, cell.width(), widths[col] + 2)));
                             break;
                         }
                     }
@@ -258,5 +263,31 @@ mod tests {
 
         assert_eq!(TableFormat.check(&document), vec![]);
         assert_eq!(TableFormat.fix(&mut document, &NoqaMap::default()), 0);
+    }
+
+    #[test]
+    fn accented_table_fix_is_idempotent() {
+        let mut document = doc("| é | ab |\n| x | y |\n");
+
+        TableFormat.fix(&mut document, &NoqaMap::default());
+
+        assert_eq!(document.lines, vec!["| é | ab |", "| x | y  |"]);
+        assert_eq!(TableFormat.check(&document), vec![]);
+    }
+
+    #[test]
+    fn wide_characters_use_two_columns() {
+        let mut document = doc("| 日本 | b |\n| x | y |\n");
+
+        TableFormat.fix(&mut document, &NoqaMap::default());
+
+        assert_eq!(document.lines, vec!["| 日本 | b |", "| x    | y |"]);
+        assert_eq!(TableFormat.check(&document), vec![]);
+    }
+
+    #[test]
+    fn aligned_accented_table_is_clean() {
+        let document = doc("| café | b |\n|------+---|\n| x    | y |\n");
+        assert_eq!(TableFormat.check(&document), vec![]);
     }
 }

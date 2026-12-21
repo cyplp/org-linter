@@ -1,17 +1,32 @@
 use clap::Parser;
 use std::collections::HashMap;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process;
 
 use org_linter::{
     config::{discover, Config, ConfigError},
     linter::{add_noqa_to_file, check_file, fix_file, LintOptions},
+    output::QuietWhenClosed,
     rules::{all_rules, RuleSettings},
     walker::collect_org_files,
 };
 
-/// Exit status for invalid invocations, distinct from `1` (violations found).
-const USAGE_ERROR_EXIT_CODE: i32 = 2;
+/// Exit status when the command cannot do what was asked (invalid
+/// invocation, output that cannot be written), distinct from `1`
+/// (violations found).
+const ERROR_EXIT_CODE: i32 = 2;
+
+/// `eprintln!` that never panics.
+///
+/// With `2>&1 | head`, stderr is closed too once `head` exits. A message
+/// that cannot be shown has nowhere else to go, and must not stop the run.
+macro_rules! print_stderr {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
 
 #[derive(Parser)]
 #[command(
@@ -64,18 +79,33 @@ struct Cli {
 fn main() {
     let cli = Cli::parse();
 
+    // Violations are the result of the command: they go to stdout so they
+    // can be piped, stderr being kept for errors. When the reader stops
+    // early (`| head`), the rest of the output is dropped but the run goes
+    // on: files still get fixed, and the exit status still reports
+    // violations.
+    let mut out = QuietWhenClosed::new(io::stdout());
+    let exit_code = run(&cli, &mut out).unwrap_or_else(|err| {
+        print_stderr!("cannot write output: {err}");
+        ERROR_EXIT_CODE
+    });
+    process::exit(exit_code);
+}
+
+/// Run the command and return its exit status.
+fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
     if cli.list_rules {
-        print_rules();
-        return;
+        print_rules(out)?;
+        return Ok(0);
     }
 
     // A mistyped path must not look like a clean run, especially in CI.
     let missing_paths: Vec<&PathBuf> = cli.paths.iter().filter(|path| !path.exists()).collect();
     if !missing_paths.is_empty() {
         for missing_path in missing_paths {
-            eprintln!("{}: no such file or directory", missing_path.display());
+            print_stderr!("{}: no such file or directory", missing_path.display());
         }
-        process::exit(USAGE_ERROR_EXIT_CODE);
+        return Ok(ERROR_EXIT_CODE);
     }
 
     let files: Vec<PathBuf> = cli
@@ -85,29 +115,32 @@ fn main() {
         .collect();
 
     if files.is_empty() {
-        eprintln!("No .org files found.");
-        process::exit(0);
+        print_stderr!("No .org files found.");
+        return Ok(0);
     }
 
-    let config = load_config(cli.config.as_deref()).unwrap_or_else(|err| {
-        eprintln!("{err}");
-        process::exit(USAGE_ERROR_EXIT_CODE);
-    });
-    let options = lint_options(&cli, &config);
+    let config = match load_config(cli.config.as_deref()) {
+        Ok(config) => config,
+        Err(err) => {
+            print_stderr!("{err}");
+            return Ok(ERROR_EXIT_CODE);
+        }
+    };
+    let options = lint_options(cli, &config);
 
     let unknown_ids = options.unknown_rule_ids();
     if !unknown_ids.is_empty() {
-        eprintln!(
+        print_stderr!(
             "unknown rule ID(s): {} (see --list-rules)",
             unknown_ids.join(", ")
         );
-        process::exit(USAGE_ERROR_EXIT_CODE);
+        return Ok(ERROR_EXIT_CODE);
     }
 
     if cli.fix {
         let unfixable_ids = options.selected_unfixable_rule_ids();
         if !unfixable_ids.is_empty() {
-            eprintln!(
+            print_stderr!(
                 "warning: cannot fix automatically: {}",
                 unfixable_ids.join(", ")
             );
@@ -115,17 +148,18 @@ fn main() {
     }
 
     if cli.add_noqa {
-        run_add_noqa(&files, &options);
+        run_add_noqa(&files, &options, out)?;
     } else if cli.fix {
-        run_fix(&files, &options);
+        run_fix(&files, &options, out)?;
     } else if cli.stats {
-        run_stats(&files, &options);
+        run_stats(&files, &options, out)?;
     } else {
-        let has_violations = run_check(&files, &options);
+        let has_violations = run_check(&files, &options, out)?;
         if cli.check && has_violations {
-            process::exit(1);
+            return Ok(1);
         }
     }
+    Ok(0)
 }
 
 /// The configuration given with `--config`, else the one found from the
@@ -152,46 +186,52 @@ fn lint_options(cli: &Cli, config: &Config) -> LintOptions {
     }
 }
 
-fn run_check(files: &[PathBuf], options: &LintOptions) -> bool {
+fn run_check(files: &[PathBuf], options: &LintOptions, out: &mut impl Write) -> io::Result<bool> {
     let mut has_violations = false;
     for path in files {
         match check_file(path, options) {
             Ok(result) => {
-                result.print();
+                result.print(out)?;
                 if !result.is_clean() {
                     has_violations = true;
                 }
             }
             Err(err) => {
-                eprintln!("{}: error reading file: {err}", path.display());
+                print_stderr!("{}: error reading file: {err}", path.display());
                 has_violations = true;
             }
         }
     }
-    has_violations
+    Ok(has_violations)
 }
 
-fn run_fix(files: &[PathBuf], options: &LintOptions) {
+fn run_fix(files: &[PathBuf], options: &LintOptions, out: &mut impl Write) -> io::Result<()> {
     for path in files {
         match fix_file(path, options) {
             Ok(0) => {}
-            Ok(fix_count) => println!("{}: fixed {fix_count} issue(s)", path.display()),
-            Err(err) => eprintln!("{}: error: {err}", path.display()),
+            Ok(fix_count) => writeln!(out, "{}: fixed {fix_count} issue(s)", path.display())?,
+            Err(err) => print_stderr!("{}: error: {err}", path.display()),
         }
     }
+    Ok(())
 }
 
-fn run_add_noqa(files: &[PathBuf], options: &LintOptions) {
+fn run_add_noqa(files: &[PathBuf], options: &LintOptions, out: &mut impl Write) -> io::Result<()> {
     for path in files {
         match add_noqa_to_file(path, options) {
             Ok(0) => {}
-            Ok(noqa_count) => println!("{}: added {noqa_count} noqa comment(s)", path.display()),
-            Err(err) => eprintln!("{}: error: {err}", path.display()),
+            Ok(noqa_count) => writeln!(
+                out,
+                "{}: added {noqa_count} noqa comment(s)",
+                path.display()
+            )?,
+            Err(err) => print_stderr!("{}: error: {err}", path.display()),
         }
     }
+    Ok(())
 }
 
-fn run_stats(files: &[PathBuf], options: &LintOptions) {
+fn run_stats(files: &[PathBuf], options: &LintOptions, out: &mut impl Write) -> io::Result<()> {
     let mut counts: HashMap<String, usize> = HashMap::new();
     for path in files {
         match check_file(path, options) {
@@ -200,13 +240,13 @@ fn run_stats(files: &[PathBuf], options: &LintOptions) {
                     *counts.entry(violation.rule).or_insert(0) += 1;
                 }
             }
-            Err(err) => eprintln!("{}: error reading file: {err}", path.display()),
+            Err(err) => print_stderr!("{}: error reading file: {err}", path.display()),
         }
     }
-    print_org_stats_table(&counts);
+    print_org_stats_table(&counts, out)
 }
 
-fn print_org_stats_table(counts: &HashMap<String, usize>) {
+fn print_org_stats_table(counts: &HashMap<String, usize>, out: &mut impl Write) -> io::Result<()> {
     let mut rows: Vec<(&str, usize)> = counts
         .iter()
         .map(|(rule, &count)| (rule.as_str(), count))
@@ -231,24 +271,27 @@ fn print_org_stats_table(counts: &HashMap<String, usize>) {
 
     let header_rule = format!("{:<width$}", "Rule", width = rule_col_width);
     let header_count = format!("{:>width$}", "Occurrences", width = count_col_width);
-    println!("| {} | {} |", header_rule, header_count);
-    println!(
+    writeln!(out, "| {} | {} |", header_rule, header_count)?;
+    writeln!(
+        out,
         "|{}+{}|",
         "-".repeat(rule_col_width + 2),
         "-".repeat(count_col_width + 2)
-    );
+    )?;
 
     for (rule, count) in &rows {
         let cell_rule = format!("{:<width$}", rule, width = rule_col_width);
         let cell_count = format!("{:>width$}", count, width = count_col_width);
-        println!("| {} | {} |", cell_rule, cell_count);
+        writeln!(out, "| {} | {} |", cell_rule, cell_count)?;
     }
+    Ok(())
 }
 
-fn print_rules() {
-    println!("{:<8} Description", "ID");
-    println!("{}", "-".repeat(60));
+fn print_rules(out: &mut impl Write) -> io::Result<()> {
+    writeln!(out, "{:<8} Description", "ID")?;
+    writeln!(out, "{}", "-".repeat(60))?;
     for rule in all_rules(&RuleSettings::default()) {
-        println!("{:<8} {}", rule.id(), rule.description());
+        writeln!(out, "{:<8} {}", rule.id(), rule.description())?;
     }
+    Ok(())
 }

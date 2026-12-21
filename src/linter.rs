@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::{self, Write};
 use std::path::Path;
 
 use crate::{
@@ -77,18 +78,23 @@ impl LintResult {
         self.violations.is_empty()
     }
 
-    /// Violations are the result of the command: they go to stdout so they
-    /// can be piped, stderr being kept for errors.
-    pub fn print(&self) {
+    /// Write one line per violation to `out`.
+    pub fn print(&self, out: &mut impl Write) -> io::Result<()> {
         for violation in &self.violations {
             match violation.line {
-                Some(line_no) => println!(
+                Some(line_no) => writeln!(
+                    out,
                     "{}:{} [{}] {}",
                     self.path, line_no, violation.rule, violation.message
-                ),
-                None => println!("{} [{}] {}", self.path, violation.rule, violation.message),
+                )?,
+                None => writeln!(
+                    out,
+                    "{} [{}] {}",
+                    self.path, violation.rule, violation.message
+                )?,
             }
         }
+        Ok(())
     }
 }
 

@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use tempfile::TempDir;
 
@@ -272,6 +272,28 @@ fn check_reports_violations_and_fails() {
         "notes.org:1 [ORG008] First content line should be a heading or #+TITLE\n\
          notes.org:2 [ORG006] Heading should be preceded by a blank line\n"
     );
+}
+
+#[test]
+fn closed_stdout_keeps_exit_status_without_panic() {
+    let dir = TempDir::new().unwrap();
+    let file_path = dir.path().join("notes.org");
+    // More output than a pipe holds (64 KiB on Linux): the linter is still
+    // writing when the reader goes away, whatever the timing.
+    fs::write(&file_path, format!("* H\n\n{}", "text  \n".repeat(5000))).unwrap();
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_org-linter"))
+        .args(["--check", file_path.to_str().unwrap()])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // What `head` does once it has read enough.
+    drop(child.stdout.take());
+    let output = child.wait_with_output().unwrap();
+
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!((output.status.code(), stderr), (Some(1), String::new()));
 }
 
 #[test]

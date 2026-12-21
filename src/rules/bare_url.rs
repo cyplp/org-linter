@@ -7,8 +7,14 @@ use crate::title_resolver::HttpTitleResolver;
 
 const URL_SCHEMES: [&str; 2] = ["http://", "https://"];
 
-/// Punctuation that ends a sentence rather than the URL: `see https://a.org.`
-const TRAILING_PUNCTUATION: [char; 6] = ['.', ',', ';', ':', '!', '?'];
+/// Characters opening and closing a group in a URL path, such as the
+/// parentheses of `wiki/Rust_(langage)`. Org does not pair them: `(b]` is a
+/// group too.
+const GROUP_OPENINGS: [char; 3] = ['(', '[', '<'];
+const GROUP_CLOSINGS: [char; 3] = [')', ']', '>'];
+
+/// Groups nest two levels deep at most in a plain link.
+const MAX_GROUP_DEPTH: usize = 2;
 
 /// Inline markers whose content Org does not parse: `=verbatim=`, `~code~`.
 const VERBATIM_MARKERS: [char; 2] = ['=', '~'];
@@ -53,17 +59,121 @@ fn is_org_text(kind: LineKind, line: &str) -> bool {
     }
 }
 
+/// Escape a link path as Org does (`org-link-escape`): a backslash before
+/// each bracket, after doubling the backslashes already there, so that the
+/// path cannot close the `[[...]]` link early.
+fn escape_link_path(path: &str) -> String {
+    let mut escaped = String::with_capacity(path.len());
+    let mut backslash_count = 0;
+
+    for ch in path.chars() {
+        if ch == '\\' {
+            backslash_count += 1;
+            continue;
+        }
+
+        let kept_backslash_count = if matches!(ch, '[' | ']') {
+            2 * backslash_count + 1
+        } else {
+            backslash_count
+        };
+        escaped.push_str(&"\\".repeat(kept_backslash_count));
+        escaped.push(ch);
+        backslash_count = 0;
+    }
+
+    // Backslashes ending the path would escape the closing bracket.
+    escaped.push_str(&"\\".repeat(2 * backslash_count));
+    escaped
+}
+
 fn starts_with_url(text: &str) -> bool {
     URL_SCHEMES.iter().any(|scheme| text.starts_with(scheme))
 }
 
-fn url_length(text: &str) -> usize {
-    let raw_end = text
-        .find(|ch: char| {
-            ch.is_whitespace() || matches!(ch, '"' | '\'' | '>' | '<' | ')' | ',' | ']')
-        })
-        .unwrap_or(text.len());
-    text[..raw_end].trim_end_matches(TRAILING_PUNCTUATION).len()
+/// Characters of a URL path outside groups: all but blanks and the group
+/// characters.
+fn is_path_char(ch: char) -> bool {
+    !matches!(ch, ' ' | '\t' | '\n')
+        && !GROUP_OPENINGS.contains(&ch)
+        && !GROUP_CLOSINGS.contains(&ch)
+}
+
+/// Like Emacs's `[:punct:]`: ASCII punctuation, and any other character
+/// that is neither a letter nor a digit.
+fn is_punctuation(ch: char) -> bool {
+    if ch.is_ascii() {
+        ch.is_ascii_punctuation()
+    } else {
+        !ch.is_alphanumeric()
+    }
+}
+
+/// Whether a path character may end the URL: `see https://a.org.` does not
+/// link the period, but `https://a.org/` keeps its slash.
+fn can_end_path(ch: char) -> bool {
+    ch == '/' || !is_punctuation(ch)
+}
+
+/// Length of the group opening `text`, or `None` when a blank or a third
+/// level of nesting comes before its closing character.
+fn group_length(text: &str, depth: usize) -> Option<usize> {
+    // Group characters are ASCII: one byte each.
+    let mut length = 1;
+    loop {
+        let ch = text[length..].chars().next()?;
+        if GROUP_CLOSINGS.contains(&ch) {
+            return Some(length + 1);
+        }
+
+        if GROUP_OPENINGS.contains(&ch) && depth < MAX_GROUP_DEPTH {
+            length += group_length(&text[length..], depth + 1)?;
+        } else if is_path_char(ch) {
+            length += ch.len_utf8();
+        } else {
+            return None;
+        }
+    }
+}
+
+/// Length of the URL path starting `text`, bounded as Org bounds a plain
+/// link (`org-link-plain-re`): path characters and groups, at least two,
+/// the last one a group or a character that may end a path.
+fn path_length(text: &str) -> Option<usize> {
+    let mut length = 0;
+    let mut element_count = 0;
+    let mut path_length = None;
+
+    while let Some(ch) = text[length..].chars().next() {
+        let (element_length, can_end) = if GROUP_OPENINGS.contains(&ch) {
+            match group_length(&text[length..], 1) {
+                Some(group_length) => (group_length, true),
+                None => break,
+            }
+        } else if is_path_char(ch) {
+            (ch.len_utf8(), can_end_path(ch))
+        } else {
+            break;
+        };
+
+        length += element_length;
+        element_count += 1;
+        if can_end && element_count >= 2 {
+            path_length = Some(length);
+        }
+    }
+
+    path_length
+}
+
+/// Length of the URL starting `text`, if one does.
+fn url_length(text: &str) -> Option<usize> {
+    let scheme = URL_SCHEMES
+        .iter()
+        .find(|scheme| text.starts_with(*scheme))?;
+    // The path of a plain link starts after the colon: `//` is part of it.
+    let path_start = scheme.find(':')? + 1;
+    path_length(&text[path_start..]).map(|length| path_start + length)
 }
 
 fn bracket_link_end(line: &str, pos: usize) -> Option<usize> {
@@ -122,6 +232,9 @@ fn ignored_span_end(line: &str, pos: usize) -> Option<usize> {
         .or_else(|| verbatim_markup_end(line, pos))
 }
 
+/// Ranges of the bare URLs of a line. Unlike Org (`word-start`), a URL
+/// glued to a word, as in `xhttps://` or `'https://`, is reported too: Org
+/// does not link it at all, which the fix does.
 fn bare_url_ranges(line: &str) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
     let mut pos = 0;
@@ -130,10 +243,9 @@ fn bare_url_ranges(line: &str) -> Vec<Range<usize>> {
             pos = span_end;
             continue;
         }
-        if starts_with_url(&line[pos..]) {
-            let url_end = pos + url_length(&line[pos..]);
-            ranges.push(pos..url_end);
-            pos = url_end;
+        if let Some(length) = url_length(&line[pos..]) {
+            ranges.push(pos..pos + length);
+            pos += length;
             continue;
         }
         pos += line[pos..].chars().next().map_or(1, char::len_utf8);
@@ -204,7 +316,8 @@ impl BareUrl {
                 .or_insert_with(|| self.describe(url));
 
             result.push_str(&line[copied_until..range.start]);
-            result.push_str(&format!("[[{url}][{description}]]"));
+            let path = escape_link_path(url);
+            result.push_str(&format!("[[{path}][{description}]]"));
             copied_until = range.end;
         }
 
@@ -455,10 +568,113 @@ mod tests {
     }
 
     #[test]
-    fn query_ending_with_equal_sign_is_kept() {
+    fn equal_sign_ending_a_query_is_not_part_of_url() {
+        // Org links `https://x.org/?q`: the fix must keep that target.
         assert_eq!(
             bare_urls("https://x.org/?q=\n"),
-            vec![bare_url_violation("https://x.org/?q=")]
+            vec![bare_url_violation("https://x.org/?q")]
+        );
+    }
+
+    fn urls_in(line: &str) -> Vec<&str> {
+        bare_url_ranges(line)
+            .into_iter()
+            .map(|range| &line[range])
+            .collect()
+    }
+
+    #[test]
+    fn url_bounds_follow_org() {
+        // Expected URLs given by Emacs: `org-link-plain-re`, Org 9.7.
+        let cases = [
+            (
+                "See https://fr.wikipedia.org/wiki/Rust_(langage) now.",
+                vec!["https://fr.wikipedia.org/wiki/Rust_(langage)"],
+            ),
+            (
+                "Map https://maps.example.com/@48.85,2.35,12z here.",
+                vec!["https://maps.example.com/@48.85,2.35,12z"],
+            ),
+            ("Braces {https://example.com/a} end.", vec!["https://example.com/a"]),
+            ("Paren (see https://example.com) end", vec!["https://example.com"]),
+            ("(https://example.com/a_(b)) end", vec!["https://example.com/a_(b)"]),
+            ("Unclosed https://example.com/foo_(bar end", vec!["https://example.com/foo"]),
+            (
+                "https://example.com/a((b)c) https://example.com/d(((e))) end",
+                vec!["https://example.com/a((b)c)", "https://example.com/d"],
+            ),
+            (
+                "https://example.com/a[1] https://example.com/b<c>d https://example.com/e(f] end",
+                vec![
+                    "https://example.com/a[1]",
+                    "https://example.com/b<c>d",
+                    "https://example.com/e(f]",
+                ],
+            ),
+            (
+                "https://example.com/a- https://example.com/b/ https://example.com/c* https://example.com/d» end",
+                vec![
+                    "https://example.com/a",
+                    "https://example.com/b/",
+                    "https://example.com/c",
+                    "https://example.com/d",
+                ],
+            ),
+            (
+                "\"https://example.com/s.css\" https://example.com/it's https://example.com/café end",
+                vec![
+                    "https://example.com/s.css",
+                    "https://example.com/it's",
+                    "https://example.com/café",
+                ],
+            ),
+        ];
+
+        let (lines, expected): (Vec<_>, Vec<_>) = cases.into_iter().unzip();
+        let found: Vec<Vec<&str>> = lines.iter().map(|line| urls_in(line)).collect();
+
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn fix_links_whole_urls_and_escapes_brackets() {
+        let src = "See https://fr.wikipedia.org/wiki/Rust_(langage) now.\n\
+                   Map https://maps.example.com/@48.85,2.35,12z here.\n\
+                   Braces {https://example.com/a} end.\n\
+                   Item https://example.com/a[1] end.\n";
+
+        let fixed_lines = fixed_with_title(src, None);
+        let violations_after_fix = bare_urls(&(fixed_lines.join("\n") + "\n"));
+
+        let expected_lines = [
+            "See [[https://fr.wikipedia.org/wiki/Rust_(langage)][fr.wikipedia.org]] now.",
+            "Map [[https://maps.example.com/@48.85,2.35,12z][maps.example.com]] here.",
+            "Braces {[[https://example.com/a][example.com]]} end.",
+            "Item [[https://example.com/a\\[1\\]][example.com]] end.",
+        ]
+        .map(String::from);
+        assert_eq!(
+            (fixed_lines, violations_after_fix),
+            (expected_lines.to_vec(), vec![])
+        );
+    }
+
+    #[test]
+    fn link_path_is_escaped_like_org() {
+        // Expected values given by Emacs: `org-link-make-string`.
+        let paths = [
+            "https://e.org/a[1]",
+            "https://e.org/a\\[1]",
+            "https://e.org/a\\b",
+        ];
+        let escaped = paths.map(escape_link_path);
+        assert_eq!(
+            escaped,
+            [
+                "https://e.org/a\\[1\\]",
+                "https://e.org/a\\\\\\[1\\]",
+                "https://e.org/a\\b"
+            ]
         );
     }
 

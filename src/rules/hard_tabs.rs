@@ -31,9 +31,6 @@ impl Fixable for HardTabs {
                 count += 1;
             }
         }
-        if count > 0 {
-            doc.content = doc.to_content();
-        }
         count
     }
 }
@@ -71,6 +68,6 @@ mod tests {
 
         assert_eq!(HardTabs.check(&document), vec![]);
         assert_eq!(HardTabs.fix(&mut document, &NoqaMap::default()), 0);
-        assert_eq!(document.to_content(), content);
+        assert_eq!(document.content(), content);
     }
 }

@@ -159,7 +159,6 @@ impl Fixable for TableFormat {
                 }
             }
         }
-        if count > 0 { doc.content = doc.to_content(); }
         count
     }
 }

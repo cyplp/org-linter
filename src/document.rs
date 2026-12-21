@@ -1,10 +1,14 @@
 use std::path::{Path, PathBuf};
 
+/// An Org file as a list of lines.
+///
+/// The text is not stored: it is derived from the lines, so rules only edit
+/// `lines` and the written file can never be out of date.
 #[derive(Debug, Clone)]
 pub struct Document {
     pub path: PathBuf,
-    pub content: String,
     pub lines: Vec<String>,
+    pub ends_with_newline: bool,
 }
 
 impl Document {
@@ -15,7 +19,8 @@ impl Document {
 
     pub fn from_content(path: PathBuf, content: String) -> Self {
         let lines: Vec<String> = content.lines().map(|line| line.to_string()).collect();
-        Self { path, content, lines }
+        let ends_with_newline = content.ends_with('\n');
+        Self { path, lines, ends_with_newline }
     }
 
     /// Flag, for each line, whether it belongs to a verbatim block.
@@ -44,12 +49,12 @@ impl Document {
         flags
     }
 
-    pub fn to_content(&self) -> String {
+    pub fn content(&self) -> String {
         if self.lines.is_empty() {
             return String::new();
         }
         let joined = self.lines.join("\n");
-        if self.content.ends_with('\n') {
+        if self.ends_with_newline {
             format!("{joined}\n")
         } else {
             joined
@@ -90,14 +95,14 @@ mod tests {
     fn roundtrip_preserves_trailing_newline() {
         let content = "* Heading\n\nsome text\n".to_string();
         let doc = Document::from_content(PathBuf::from("test.org"), content.clone());
-        assert_eq!(doc.to_content(), content);
+        assert_eq!(doc.content(), content);
     }
 
     #[test]
     fn roundtrip_no_trailing_newline() {
         let content = "* Heading\n\nsome text".to_string();
         let doc = Document::from_content(PathBuf::from("test.org"), content.clone());
-        assert_eq!(doc.to_content(), content);
+        assert_eq!(doc.content(), content);
     }
 
     #[test]

@@ -221,7 +221,6 @@ impl Fixable for BareUrl {
                 count += 1;
             }
         }
-        if count > 0 { doc.content = doc.to_content(); }
         count
     }
 }
@@ -398,7 +397,7 @@ mod tests {
         let mut document = doc(content);
 
         assert_eq!(BareUrl::default().fix(&mut document, &NoqaMap::default()), 0);
-        assert_eq!(document.to_content(), content);
+        assert_eq!(document.content(), content);
     }
 
     #[test]

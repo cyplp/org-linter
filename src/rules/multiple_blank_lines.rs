@@ -59,7 +59,6 @@ impl Fixable for MultipleBlankLines {
 
         if count > 0 {
             doc.lines = fixed;
-            doc.content = doc.to_content();
         }
         count
     }
@@ -103,7 +102,7 @@ mod tests {
 
         assert_eq!(MultipleBlankLines::default().check(&document), vec![]);
         assert_eq!(MultipleBlankLines::default().fix(&mut document, &NoqaMap::default()), 0);
-        assert_eq!(document.to_content(), content);
+        assert_eq!(document.content(), content);
     }
 
     #[test]

@@ -34,9 +34,6 @@ impl Fixable for TrailingSpaces {
                 count += 1;
             }
         }
-        if count > 0 {
-            doc.content = doc.to_content();
-        }
         count
     }
 }
@@ -80,6 +77,6 @@ mod tests {
 
         assert_eq!(TrailingSpaces.check(&document), vec![]);
         assert_eq!(TrailingSpaces.fix(&mut document, &NoqaMap::default()), 0);
-        assert_eq!(document.to_content(), content);
+        assert_eq!(document.content(), content);
     }
 }

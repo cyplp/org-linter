@@ -58,7 +58,7 @@ pub fn fix_file(path: &Path, selected: &[String]) -> std::io::Result<usize> {
     }
 
     if total > 0 {
-        std::fs::write(path, &doc.content)?;
+        std::fs::write(path, doc.content())?;
     }
     Ok(total)
 }
@@ -77,7 +77,7 @@ pub fn add_noqa_to_file(path: &Path, selected: &[String]) -> std::io::Result<usi
     }
     let count = apply_noqa_comments(&mut doc, &violations);
     if count > 0 {
-        std::fs::write(path, &doc.content)?;
+        std::fs::write(path, doc.content())?;
     }
     Ok(count)
 }
@@ -147,9 +147,6 @@ fn apply_noqa_comments(doc: &mut Document, violations: &[Violation]) -> usize {
         }
     }
 
-    if count > 0 {
-        doc.content = doc.to_content();
-    }
     count
 }
 

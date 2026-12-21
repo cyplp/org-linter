@@ -183,6 +183,18 @@ always use the domain:
 org-linter --fix --no-network notes.org
 ```
 
+### org-roam notes
+
+ORG008 accepts the property drawer that org-roam puts at the top of each
+note, wherever Org reads it as the properties of the file: first in the
+file, or right after a comment. A note usually has no heading, though,
+which ORG010 reports. Ignore it with `--ignore ORG010`, or in the
+configuration:
+
+```toml
+ignore = ["ORG010"]
+```
+
 ## Suppressing violations
 
 Disable rules for the next line with a comment on its own line:
@@ -216,7 +228,10 @@ linter on an existing code base and fix violations progressively. It uses
 `# noqa-next-line`, indented like the line it applies to. For a violation
 inside a table, a block, a drawer or the metadata of a heading, the comment
 goes above the whole element, so that the file keeps its structure and
-property values stay untouched.
+property values stay untouched. A violation tied to no line gets a
+file-level `# noqa:` on the first line that is not blank: Org would no
+longer read the property drawer of the file as such if a blank line
+separated it from the comment.
 
 ## Development
 

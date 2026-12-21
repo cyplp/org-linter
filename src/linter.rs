@@ -224,19 +224,28 @@ fn apply_noqa_comments(doc: &mut Document, violations: &[Violation]) -> usize {
     }
 
     if !placement.file_level.is_empty() {
+        // On the first line that is not blank: Org no longer reads the
+        // property drawer of the file as such once a blank line separates
+        // it from the comments above it.
+        let directive_idx = doc
+            .lines
+            .iter()
+            .position(|line| !line.trim().is_empty())
+            .unwrap_or(0);
         let has_file_directive = doc
             .lines
-            .first()
+            .get(directive_idx)
             .is_some_and(|line| line.trim_start().starts_with(FILE_DIRECTIVE));
         if has_file_directive {
-            let merged = merge_into_directive(&doc.lines[0], FILE_DIRECTIVE, &placement.file_level);
-            if merged != doc.lines[0] {
-                doc.lines[0] = merged;
+            let directive = &doc.lines[directive_idx];
+            let merged = merge_into_directive(directive, FILE_DIRECTIVE, &placement.file_level);
+            if merged != *directive {
+                doc.lines[directive_idx] = merged;
                 count += 1;
             }
         } else {
             doc.lines.insert(
-                0,
+                directive_idx,
                 format!("{FILE_DIRECTIVE} {}", join_rule_ids(&placement.file_level)),
             );
             count += 1;
@@ -488,13 +497,31 @@ mod tests {
 
     #[test]
     fn add_noqa_keeps_file_property_drawer_intact() {
-        let content = ":PROPERTIES:\n:ID:       abc\n:END:\n#+title: Zettel\n";
+        let long_value = "x".repeat(130);
+        let content =
+            format!(":PROPERTIES:\n:ID:       abc\n:NOTE: {long_value}\n:END:\n#+title: Zettel\n");
+
+        let result = add_noqa_then_check(&content, &[]);
+
+        // Comments right above it: Org still reads the drawer as the
+        // properties of the file.
+        let expected_content = format!(
+            "# noqa: ORG010\n# noqa-next-line: ORG005\n:PROPERTIES:\n:ID:       abc\n:NOTE: {long_value}\n:END:\n#+title: Zettel\n"
+        );
+        assert_eq!(result, (2, expected_content, vec![]));
+    }
+
+    #[test]
+    fn add_noqa_keeps_file_property_drawer_after_blank_lines() {
+        let content = "\n:PROPERTIES:\n:ID:       abc\n:END:\n#+title: Zettel\n";
 
         let result = add_noqa_then_check(content, &[]);
 
+        // A blank line between the directive and the drawer would make Org
+        // read it as a plain drawer.
         let expected_content =
-            "# noqa: ORG010\n# noqa-next-line: ORG008\n:PROPERTIES:\n:ID:       abc\n:END:\n#+title: Zettel\n";
-        assert_eq!(result, (2, expected_content.to_string(), vec![]));
+            "\n# noqa: ORG010\n:PROPERTIES:\n:ID:       abc\n:END:\n#+title: Zettel\n";
+        assert_eq!(result, (1, expected_content.to_string(), vec![]));
     }
 
     #[test]

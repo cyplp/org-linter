@@ -17,6 +17,8 @@ pub enum LineKind {
     Planning,
     /// `:NAME:` opening a drawer that is closed by `:END:`.
     DrawerStart,
+    /// `:PROPERTIES:` opening a drawer that is closed by `:END:`.
+    PropertyDrawerStart,
     /// `:END:` closing a drawer.
     DrawerEnd,
     /// `:KEY: value` line of a property drawer: raw data, which Org returns
@@ -42,6 +44,15 @@ impl LineKind {
             LineKind::Heading { level } => Some(level),
             _ => None,
         }
+    }
+
+    pub fn opens_drawer(self) -> bool {
+        matches!(self, LineKind::DrawerStart | LineKind::PropertyDrawerStart)
+    }
+
+    /// Org comment lines, the linter's own directives included.
+    pub fn is_comment(self) -> bool {
+        matches!(self, LineKind::Comment | LineKind::NoqaDirective)
     }
 
     /// Lines of verbatim blocks: rules must neither interpret nor rewrite
@@ -88,8 +99,10 @@ pub fn classify_lines(lines: &[String]) -> Vec<LineKind> {
             kinds[end_idx] = Some(LineKind::DrawerEnd);
             if is_property_drawer_start(line) {
                 mark_node_properties(lines, &mut kinds, line_idx + 1..end_idx);
+                LineKind::PropertyDrawerStart
+            } else {
+                LineKind::DrawerStart
             }
-            LineKind::DrawerStart
         } else if is_planning_line(line) && matches!(previous_kind, Some(LineKind::Heading { .. }))
         {
             LineKind::Planning
@@ -122,6 +135,32 @@ fn classify_simple_line(line: &str) -> LineKind {
     } else {
         LineKind::Text
     }
+}
+
+/// Lines of the drawer holding the properties of the file, where org-roam
+/// keeps the ID of a note.
+///
+/// As `org-element` reads the start of a file: a `:PROPERTIES:` drawer of
+/// properties only, first element of the file, or second right after a
+/// comment. Blank lines may come before them, not between them. Org reads
+/// any other drawer as a plain one.
+pub fn file_property_drawer(kinds: &[LineKind]) -> Option<Range<usize>> {
+    let first_element_idx = kinds.iter().position(|kind| *kind != LineKind::Blank)?;
+    let comment_line_count = kinds[first_element_idx..]
+        .iter()
+        .take_while(|kind| kind.is_comment())
+        .count();
+    let drawer_idx = first_element_idx + comment_line_count;
+    if kinds.get(drawer_idx) != Some(&LineKind::PropertyDrawerStart) {
+        return None;
+    }
+
+    let drawer_lines = drawer_idx..drawer_idx + drawer_line_count(&kinds[drawer_idx..]);
+    let holds_only_properties = kinds[drawer_lines.clone()]
+        .iter()
+        .skip(1)
+        .all(|kind| matches!(kind, LineKind::Property | LineKind::DrawerEnd));
+    holds_only_properties.then_some(drawer_lines)
 }
 
 /// Index of the first line of the element each line belongs to.
@@ -161,7 +200,7 @@ fn element_line_count(kinds: &[LineKind]) -> usize {
             1 + inside_count + usize::from(has_closing_line)
         }
         LineKind::Heading { .. } => first_line_after_metadata(kinds, 0),
-        LineKind::DrawerStart => drawer_line_count(kinds),
+        LineKind::DrawerStart | LineKind::PropertyDrawerStart => drawer_line_count(kinds),
         _ => 1,
     }
 }
@@ -190,7 +229,7 @@ pub fn first_line_after_metadata(kinds: &[LineKind], heading_idx: usize) -> usiz
         line_idx += 1;
     }
 
-    while kinds.get(line_idx) == Some(&LineKind::DrawerStart) {
+    while kinds.get(line_idx).is_some_and(|kind| kind.opens_drawer()) {
         line_idx += drawer_line_count(&kinds[line_idx..]);
     }
 
@@ -271,8 +310,6 @@ fn is_drawer_end(line: &str) -> bool {
     line.trim().eq_ignore_ascii_case(":END:")
 }
 
-/// A drawer without `:END:` is not a drawer for Org. A heading ends the
-/// section, so a drawer cannot be closed past it, nor inside a block.
 fn is_property_drawer_start(line: &str) -> bool {
     line.trim().eq_ignore_ascii_case(":PROPERTIES:")
 }
@@ -304,6 +341,8 @@ fn mark_node_properties(
     }
 }
 
+/// A drawer without `:END:` is not a drawer for Org. A heading ends the
+/// section, so a drawer cannot be closed past it, nor inside a block.
 fn find_drawer_end(lines: &[String], kinds: &[Option<LineKind>], from_idx: usize) -> Option<usize> {
     for line_idx in from_idx..lines.len() {
         if kinds[line_idx].is_some() || heading_level(&lines[line_idx]).is_some() {
@@ -332,7 +371,7 @@ mod tests {
         let expected = vec![
             Heading { level: 1 },
             Planning,
-            DrawerStart,
+            PropertyDrawerStart,
             Property,
             DrawerEnd,
             Blank,
@@ -347,7 +386,7 @@ mod tests {
             ":properties:\n:ID:       abc\n:ROAM_ALIASES:\n:header-args:python: :results output\n\
                    not a property\n:END:\n:LOGBOOK:\n:foo: bar\n:END:\n";
         let expected = vec![
-            DrawerStart,
+            PropertyDrawerStart,
             Property,
             Property,
             Property,
@@ -358,6 +397,45 @@ mod tests {
             DrawerEnd,
         ];
         assert_eq!(kinds(src), expected);
+    }
+
+    #[test]
+    fn file_property_drawer_is_read_as_org_does() {
+        // Expected values given by Emacs: the `property-drawer` element of
+        // `org-element-parse-buffer` before the first heading.
+        let cases = [
+            (":PROPERTIES:\n:ID: abc\n:END:\n#+title: Z\n", Some(0..3)),
+            ("\n\n:PROPERTIES:\n:ID: abc\n:END:\n", Some(2..5)),
+            ("# a\n# b\n:PROPERTIES:\n:ID: abc\n:END:\n", Some(2..5)),
+            ("\n# comment\n:PROPERTIES:\n:ID: abc\n:END:\n", Some(2..5)),
+            (
+                "# noqa: ORG010\n:properties:\n:ID: abc\n:end:\n",
+                Some(1..4),
+            ),
+            ("  :PROPERTIES:\n  :ID: abc\n  :END:\n* H\n", Some(0..3)),
+            (":PROPERTIES:\n:END:\n", Some(0..2)),
+            ("# comment\n\n:PROPERTIES:\n:ID: abc\n:END:\n", None),
+            ("# a\n\n# b\n:PROPERTIES:\n:ID: abc\n:END:\n", None),
+            ("#+title: Z\n:PROPERTIES:\n:ID: abc\n:END:\n", None),
+            ("text\n:PROPERTIES:\n:ID: abc\n:END:\n", None),
+            (":PROPERTIES:\ntext\n:END:\n", None),
+            (":PROPERTIES:\n:ID: abc\n\n:END:\n", None),
+            (":LOGBOOK:\n- note\n:END:\n", None),
+            (
+                "#+BEGIN_COMMENT\nx\n#+END_COMMENT\n:PROPERTIES:\n:ID: abc\n:END:\n",
+                None,
+            ),
+            ("* H\n:PROPERTIES:\n:ID: abc\n:END:\n", None),
+        ];
+
+        let drawers: Vec<Option<Range<usize>>> = cases
+            .iter()
+            .map(|(src, _)| file_property_drawer(&kinds(src)))
+            .collect();
+
+        let expected: Vec<Option<Range<usize>>> =
+            cases.iter().map(|(_, drawer)| drawer.clone()).collect();
+        assert_eq!(drawers, expected);
     }
 
     #[test]

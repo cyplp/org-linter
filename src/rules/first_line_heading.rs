@@ -1,17 +1,20 @@
 use super::Rule;
-use crate::{document::Document, line_kind::LineKind, violation::Violation};
+use crate::{
+    document::Document,
+    line_kind::{file_property_drawer, LineKind},
+    violation::Violation,
+};
 
 /// ORG008 – The first content line should be a heading or #+TITLE.
 ///
 /// Blank lines and Org comments are not content: a file may start with a
-/// licence header or the `# noqa:` directive added by `--add-noqa`.
+/// licence header or the `# noqa:` directive added by `--add-noqa`. Nor is
+/// the drawer holding the properties of the file, which org-roam puts at
+/// the top of each note.
 pub struct FirstLineHeading;
 
 fn is_content(kind: LineKind) -> bool {
-    !matches!(
-        kind,
-        LineKind::Blank | LineKind::Comment | LineKind::NoqaDirective
-    )
+    kind != LineKind::Blank && !kind.is_comment()
 }
 
 /// A `#+` line is accepted too: a file commonly starts with `#+TITLE` and
@@ -33,7 +36,11 @@ impl Rule for FirstLineHeading {
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
         let line_kinds = doc.line_kinds();
-        let first_content = line_kinds.iter().position(|kind| is_content(*kind));
+        let content_search_start = file_property_drawer(&line_kinds).map_or(0, |drawer| drawer.end);
+        let first_content = line_kinds[content_search_start..]
+            .iter()
+            .position(|kind| is_content(*kind))
+            .map(|offset| content_search_start + offset);
         let Some(line_idx) = first_content else {
             return vec![];
         };
@@ -101,6 +108,34 @@ mod tests {
         let expected = vec![Violation::new(
             "ORG008",
             1,
+            "First content line should be a heading or #+TITLE",
+        )];
+        assert_eq!(FirstLineHeading.check(&document), expected);
+    }
+
+    #[test]
+    fn file_property_drawer_is_not_content() {
+        let document = doc(":PROPERTIES:\n:ID:       abc\n:END:\n#+title: Zettel\n\nSome note.\n");
+        assert_eq!(FirstLineHeading.check(&document), vec![]);
+    }
+
+    #[test]
+    fn content_after_file_property_drawer_is_checked() {
+        let document = doc("# noqa: ORG010\n:PROPERTIES:\n:ID: abc\n:END:\nSome note.\n");
+        let expected = vec![Violation::new(
+            "ORG008",
+            5,
+            "First content line should be a heading or #+TITLE",
+        )];
+        assert_eq!(FirstLineHeading.check(&document), expected);
+    }
+
+    #[test]
+    fn drawer_org_does_not_read_as_file_properties_is_content() {
+        let document = doc("# comment\n\n:PROPERTIES:\n:ID: abc\n:END:\n#+title: Zettel\n");
+        let expected = vec![Violation::new(
+            "ORG008",
+            3,
             "First content line should be a heading or #+TITLE",
         )];
         assert_eq!(FirstLineHeading.check(&document), expected);

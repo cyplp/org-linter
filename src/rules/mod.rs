@@ -213,7 +213,7 @@ mod tests {
 
     /// Documents that every rule accepts, as Emacs leaves them: aligned
     /// tables, code with tabs and trailing spaces. Fixes must not touch them.
-    const CLEAN_DOCUMENTS: [&str; 2] = [
+    const CLEAN_DOCUMENTS: [&str; 3] = [
         concat!(
             "#+TITLE: Clean\n",
             "\n",
@@ -245,6 +245,16 @@ mod tests {
             "\n",
             "| a |   |\n",
             "| b |   |\n",
+        ),
+        concat!(
+            ":PROPERTIES:\n",
+            ":ID:       6f1c2a4e-0000-4000-8000-000000000000\n",
+            ":END:\n",
+            "#+title: Zettel\n",
+            "\n",
+            "* Note\n",
+            "\n",
+            "Some note.\n",
         ),
     ];
 

@@ -113,17 +113,17 @@ impl Rule for TableFormat {
                     }
                 } else {
                     let cells = parse_cells(line);
-                    for col in 0..widths.len() {
+                    for (col, &col_width) in widths.iter().enumerate() {
                         let cell = cells.get(col).map(|raw_cell| raw_cell.as_str()).unwrap_or("");
                         if !cell.trim().is_empty() && (!cell.starts_with(' ') || !cell.ends_with(' ')) {
                             violations.push(Violation::new(self.id(), line_no,
                                 format!("Column {} cell missing surrounding spaces", col + 1)));
                             break;
                         }
-                        if cell.width() != widths[col] + 2 {
+                        if cell.width() != col_width + 2 {
                             violations.push(Violation::new(self.id(), line_no,
                                 format!("Column {} cell width {} != expected {}",
-                                    col + 1, cell.width(), widths[col] + 2)));
+                                    col + 1, cell.width(), col_width + 2)));
                             break;
                         }
                     }

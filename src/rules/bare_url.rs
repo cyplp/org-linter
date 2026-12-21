@@ -106,7 +106,7 @@ fn bare_url_ranges(line: &str) -> Vec<Range<usize>> {
 
 fn domain_from_url(url: &str) -> String {
     let without_scheme = url.trim_start_matches("https://").trim_start_matches("http://");
-    without_scheme.split(|ch| matches!(ch, '/' | '?' | '#')).next().unwrap_or(without_scheme).to_string()
+    without_scheme.split(['/', '?', '#']).next().unwrap_or(without_scheme).to_string()
 }
 
 /// Make a page title usable as an Org link description.

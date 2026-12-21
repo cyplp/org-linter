@@ -229,7 +229,7 @@ fn print_org_stats_table(counts: &HashMap<String, usize>) {
 }
 
 fn print_rules() {
-    println!("{:<8} {}", "ID", "Description");
+    println!("{:<8} Description", "ID");
     println!("{}", "-".repeat(60));
     for rule in all_rules(&RuleSettings::default()) {
         println!("{:<8} {}", rule.id(), rule.description());

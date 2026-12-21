@@ -14,7 +14,7 @@ impl Rule for TrailingSpaces {
             .iter()
             .enumerate()
             .filter(|(line_idx, _)| !line_kinds[*line_idx].is_verbatim())
-            .filter(|(_, line)| line.ends_with(|ch: char| ch == ' ' || ch == '\t'))
+            .filter(|(_, line)| line.ends_with([' ', '\t']))
             .map(|(line_idx, _)| Violation::new(self.id(), line_idx + 1, "Trailing whitespace"))
             .collect()
     }

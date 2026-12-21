@@ -85,8 +85,7 @@ fn fix_line(
             let desc = cache.entry(url.to_string())
                 .or_insert_with(|| fetch_description(url, client, timeout))
                 .clone();
-            let org_url = url.replacen("://", ":", 1);
-            result.push_str(&format!("[[{}][{}]]", org_url, desc));
+            result.push_str(&format!("[[{url}][{desc}]]"));
             pos += len;
             continue;
         }
@@ -246,7 +245,7 @@ mod tests {
         BareUrl { timeout_secs: 3 }.fix(&mut document, &NoqaMap::default());
         assert_eq!(
             document.lines[0],
-            "See [[https:this.does.not.exist.invalid/][this.does.not.exist.invalid]] for info."
+            "See [[https://this.does.not.exist.invalid/][this.does.not.exist.invalid]] for info."
         );
     }
 

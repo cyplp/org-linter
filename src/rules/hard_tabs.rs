@@ -1,6 +1,6 @@
 use unicode_width::UnicodeWidthChar;
 
-use super::{Fixable, Rule};
+use super::{FixStage, Fixable, Rule};
 use crate::{document::Document, noqa::NoqaMap, violation::Violation};
 
 /// Org mode forces `tab-width` to 8 in its buffers.
@@ -66,6 +66,10 @@ impl Rule for HardTabs {
 }
 
 impl Fixable for HardTabs {
+    fn stage(&self) -> FixStage {
+        FixStage::Content
+    }
+
     fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
         let line_kinds = doc.line_kinds();
         let mut count = 0;

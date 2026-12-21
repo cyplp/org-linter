@@ -1,4 +1,4 @@
-use super::{Fixable, Rule};
+use super::{FixStage, Fixable, Rule};
 use crate::{document::Document, line_kind::LineKind, noqa::NoqaMap, violation::Violation};
 use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
@@ -180,6 +180,10 @@ impl Rule for TableFormat {
 }
 
 impl Fixable for TableFormat {
+    fn stage(&self) -> FixStage {
+        FixStage::Layout
+    }
+
     fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
         let blocks = collect_table_blocks(doc);
         let mut count = 0;

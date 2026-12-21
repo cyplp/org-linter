@@ -6,7 +6,7 @@ use crate::{
     document::Document,
     line_kind::element_starts,
     noqa::{is_next_line_directive, NoqaMap, FILE_DIRECTIVE, NEXT_LINE_DIRECTIVE},
-    rules::{all_rules, Rule, RuleSettings},
+    rules::{all_rules, fix_all, Rule, RuleSettings},
     violation::Violation,
 };
 
@@ -125,15 +125,7 @@ pub fn check_file(path: &Path, options: &LintOptions) -> std::io::Result<LintRes
 /// Returns the number of fixes applied.
 pub fn fix_file(path: &Path, options: &LintOptions) -> std::io::Result<usize> {
     let mut doc = Document::from_path(path)?;
-    let mut total = 0;
-
-    let rules = options.enabled_rules();
-    for fixable in rules.iter().filter_map(|rule| rule.as_fixable()) {
-        // A previous rule may have removed lines: the noqa line numbers
-        // must be computed again on the current state of the document.
-        let noqa = NoqaMap::from_lines(&doc.lines);
-        total += fixable.fix(&mut doc, &noqa);
-    }
+    let total = fix_all(&options.enabled_rules(), &mut doc);
 
     if total > 0 {
         std::fs::write(path, doc.content())?;

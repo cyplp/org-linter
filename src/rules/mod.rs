@@ -23,13 +23,74 @@ pub trait Rule: Send + Sync {
     }
 }
 
+/// Stage of the fix pipeline where a fix runs, in the order of the
+/// variants.
+///
+/// A fix may undo what an earlier one did: a link replacing a URL widens
+/// the table cell that holds it. Fixes that change the text therefore run
+/// first, and those that lay it out see the final text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FixStage {
+    /// Replaces text, such as a URL by a link or a tab by spaces.
+    Content,
+    /// Removes blanks, such as trailing spaces or extra blank lines.
+    Whitespace,
+    /// Lays out what is left, such as table columns or the final newline.
+    Layout,
+}
+
 /// Rules that can automatically repair violations.
 ///
 /// The noqa map is applied by the rule itself rather than by the caller:
 /// some fixes remove lines, so only the rule knows which original line a
 /// change belongs to.
 pub trait Fixable: Rule {
+    fn stage(&self) -> FixStage;
     fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize;
+}
+
+/// Most passes of the fix pipeline. In stage order, one pass fixes
+/// everything and the next one finds nothing left: the limit only stops
+/// fixes that would keep undoing each other. ESLint stops at 10 as well.
+const MAX_FIX_PASSES: usize = 10;
+
+/// Fixes of `rules`, in the order the pipeline applies them.
+fn fixables_in_stage_order(rules: &[Box<dyn Rule>]) -> Vec<&dyn Fixable> {
+    let mut fixables: Vec<&dyn Fixable> =
+        rules.iter().filter_map(|rule| rule.as_fixable()).collect();
+    // Stable: the fixes of a stage keep the order of the registry.
+    fixables.sort_by_key(|fixable| fixable.stage());
+    fixables
+}
+
+/// Apply the fixes of `rules` stage by stage, and again while a pass still
+/// changes something. Returns the number of fixes applied.
+pub fn fix_all(rules: &[Box<dyn Rule>], doc: &mut Document) -> usize {
+    let fixables = fixables_in_stage_order(rules);
+    let mut total = 0;
+
+    for _ in 0..MAX_FIX_PASSES {
+        let pass_count = fix_once(&fixables, doc);
+        if pass_count == 0 {
+            break;
+        }
+        total += pass_count;
+    }
+
+    total
+}
+
+fn fix_once(fixables: &[&dyn Fixable], doc: &mut Document) -> usize {
+    let mut count = 0;
+
+    for fixable in fixables {
+        // A previous fix may have removed lines: the noqa line numbers
+        // must be computed again on the current state of the document.
+        let noqa = NoqaMap::from_lines(&doc.lines);
+        count += fixable.fix(doc, &noqa);
+    }
+
+    count
 }
 
 mod bare_url;
@@ -140,12 +201,14 @@ mod tests {
 
     /// Documents mixing every fixable problem, including the cases that
     /// broke fixes before: accents, wide characters, indentation, blocks.
-    const MESSY_DOCUMENTS: [&str; 5] = [
+    const MESSY_DOCUMENTS: [&str; 6] = [
         "* H  \n\n\n\ntext\twith tab \nSee https://a.org. and =https://b.org=\n\n\n",
         "* Café\n\n- item\n  | é | ab |\n  |-+-|\n  | x | 日本 |\n\n|a|b|\n| ccc |\n",
         "* H\n\n#+BEGIN_SRC makefile\nall:\n\techo  \n\n\n#+END_SRC\n\t\nend",
         "\n\n\n",
         "* H\nSCHEDULED: <2026-12-20 Sun>  \n:LOGBOOK:\n- note\t\n:END:\n\n<https://c.org> https://d.org/x?q=1,\n",
+        // An aligned table that the link replacing its URL widens.
+        "* H\n\n| a | https://x.org |\n| b | c             |\n",
     ];
 
     fn offline_fixable_rules() -> Vec<Box<dyn Rule>> {
@@ -208,22 +271,36 @@ mod tests {
     }
 
     #[test]
-    fn fixing_all_rules_in_order_leaves_no_fixable_violation() {
+    fn fix_order_puts_content_before_layout() {
+        let rules = all_rules(&RuleSettings::default());
+        let fix_order: Vec<&str> = fixables_in_stage_order(&rules)
+            .iter()
+            .map(|fixable| fixable.id())
+            .collect();
+        assert_eq!(
+            fix_order,
+            vec!["ORG003", "ORG013", "ORG002", "ORG004", "ORG009", "ORG012"]
+        );
+    }
+
+    #[test]
+    fn fixing_all_rules_once_leaves_nothing_to_fix() {
         let rules = offline_fixable_rules();
         for document_index in 0..MESSY_DOCUMENTS.len() {
             let mut document = messy_document(document_index);
 
-            for rule in &rules {
-                rule.as_fixable()
-                    .unwrap()
-                    .fix(&mut document, &NoqaMap::default());
-            }
+            fix_all(&rules, &mut document);
             let remaining: Vec<Violation> = rules
                 .iter()
                 .flat_map(|rule| rule.check(&document))
                 .collect();
+            let second_fix_count = fix_all(&rules, &mut document);
 
-            assert_eq!(remaining, vec![], "document {document_index}");
+            assert_eq!(
+                (remaining, second_fix_count),
+                (vec![], 0),
+                "document {document_index}"
+            );
         }
     }
 

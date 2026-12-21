@@ -1,4 +1,4 @@
-use super::{Fixable, Rule};
+use super::{FixStage, Fixable, Rule};
 use crate::{document::Document, line_kind::LineKind, noqa::NoqaMap, violation::Violation};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -369,6 +369,10 @@ impl Rule for BareUrl {
 }
 
 impl Fixable for BareUrl {
+    fn stage(&self) -> FixStage {
+        FixStage::Content
+    }
+
     fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
         let mut cache = HashMap::new();
         let mut count = 0;

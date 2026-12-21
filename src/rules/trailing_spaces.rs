@@ -1,4 +1,4 @@
-use super::{Fixable, Rule};
+use super::{FixStage, Fixable, Rule};
 use crate::{document::Document, noqa::NoqaMap, violation::Violation};
 
 /// ORG002 – No trailing whitespace.
@@ -29,6 +29,10 @@ impl Rule for TrailingSpaces {
 }
 
 impl Fixable for TrailingSpaces {
+    fn stage(&self) -> FixStage {
+        FixStage::Whitespace
+    }
+
     fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
         let line_kinds = doc.line_kinds();
         let mut count = 0;

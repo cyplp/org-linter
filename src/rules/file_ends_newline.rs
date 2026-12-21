@@ -1,4 +1,4 @@
-use super::{Fixable, Rule};
+use super::{FixStage, Fixable, Rule};
 use crate::{document::Document, noqa::NoqaMap, violation::Violation};
 
 /// ORG009 – Files should end with exactly one newline.
@@ -51,6 +51,10 @@ impl Rule for FileEndsNewline {
 }
 
 impl Fixable for FileEndsNewline {
+    fn stage(&self) -> FixStage {
+        FixStage::Layout
+    }
+
     fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
         if doc.lines.is_empty() || noqa.is_disabled(self.id(), None) {
             return 0;

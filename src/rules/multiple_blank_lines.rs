@@ -1,4 +1,4 @@
-use super::{Fixable, Rule};
+use super::{FixStage, Fixable, Rule};
 use crate::{document::Document, line_kind::LineKind, noqa::NoqaMap, violation::Violation};
 
 /// ORG004 – No more than `max` consecutive blank lines.
@@ -48,6 +48,10 @@ impl Rule for MultipleBlankLines {
 }
 
 impl Fixable for MultipleBlankLines {
+    fn stage(&self) -> FixStage {
+        FixStage::Whitespace
+    }
+
     fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
         let line_kinds = doc.line_kinds();
         let mut fixed = Vec::with_capacity(doc.lines.len());

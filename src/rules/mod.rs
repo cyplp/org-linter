@@ -211,6 +211,85 @@ mod tests {
         "* H\n\n| a | https://x.org |\n| b | c             |\n",
     ];
 
+    /// Documents that every rule accepts, as Emacs leaves them: aligned
+    /// tables, code with tabs and trailing spaces. Fixes must not touch them.
+    const CLEAN_DOCUMENTS: [&str; 2] = [
+        concat!(
+            "#+TITLE: Clean\n",
+            "\n",
+            "* Heading\n",
+            "\n",
+            "Text with a [[https://example.com][link]] and <https://angle.org>.\n",
+            "\n",
+            "- item\n",
+            "  | Name | Qty |\n",
+            "  |------+-----|\n",
+            "  | a    |   1 |\n",
+            "\n",
+            "#+BEGIN_SRC makefile\n",
+            "all:\n",
+            "\techo done  \n",
+            "#+END_SRC\n",
+        ),
+        concat!(
+            "* Tables\n",
+            "\n",
+            "|  a |\n",
+            "|----|\n",
+            "| 12 |\n",
+            "|  3 |\n",
+            "\n",
+            "|  <c>   | <r> | <l> |\n",
+            "| abcdef |   x | 12  |\n",
+            "|   y    |  yy | 3   |\n",
+            "\n",
+            "| a |   |\n",
+            "| b |   |\n",
+        ),
+    ];
+
+    fn clean_document(content: &str) -> Document {
+        Document::from_content(PathBuf::from("test.org"), content.to_string())
+    }
+
+    #[test]
+    fn clean_documents_have_no_violation() {
+        let settings = RuleSettings {
+            is_offline: true,
+            ..RuleSettings::default()
+        };
+        let violations: Vec<Violation> = all_rules(&settings)
+            .iter()
+            .flat_map(|rule| {
+                CLEAN_DOCUMENTS
+                    .iter()
+                    .flat_map(|content| rule.check(&clean_document(content)))
+            })
+            .collect();
+        assert_eq!(violations, vec![]);
+    }
+
+    #[test]
+    fn fixes_leave_clean_documents_untouched() {
+        for rule in offline_fixable_rules() {
+            for (document_index, content) in CLEAN_DOCUMENTS.iter().enumerate() {
+                let mut document = clean_document(content);
+
+                let fix_count = rule
+                    .as_fixable()
+                    .unwrap()
+                    .fix(&mut document, &NoqaMap::default());
+
+                assert_eq!(
+                    (fix_count, document.content()),
+                    (0, content.to_string()),
+                    "{} on clean document {document_index}",
+                    rule.id()
+                );
+            }
+        }
+    }
+
     fn offline_fixable_rules() -> Vec<Box<dyn Rule>> {
         let settings = RuleSettings {
             is_offline: true,

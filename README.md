@@ -143,6 +143,13 @@ org-linter --stats ~/notes
 | ORG012 | Table columns must have uniform width with at least one space of padding  |    ✓    |
 | ORG013 | HTTP/HTTPS URLs must be wrapped in Org link markup                        |    ✓    |
 
+### ORG012 and Emacs
+
+ORG012 accepts tables aligned by Emacs (`C-c C-c`), whatever side their
+cells are aligned on, and `--fix` aligns the cells it rewrites the way
+Emacs does: columns that are mostly numbers to the right, `<l>`, `<c>`
+and `<r>` cookies honored, empty columns one space wide.
+
 ### ORG013 and network access
 
 ORG013 ignores URLs inside source, example, export, comment and verse

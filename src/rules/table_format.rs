@@ -23,6 +23,132 @@ fn table_indent<'doc>(lines: &'doc [String], block: &Range<usize>) -> &'doc str 
     leading_whitespace(&lines[block.start])
 }
 
+/// Narrowest column Emacs makes: an empty column stays one space wide.
+const MIN_COLUMN_WIDTH: usize = 1;
+
+/// Share of numbers from which Emacs aligns a column to the right
+/// (`org-table-number-fraction`).
+const NUMBER_FRACTION: f64 = 0.5;
+
+/// Characters allowed before the first digit of a number, then after it, in
+/// the main form of `org-table-number-regexp`: `-1.5`, `12%`, `3:45`, `1e5`.
+const NUMBER_PREFIX_CHARS: [char; 4] = ['-', '+', '^', '.'];
+const NUMBER_SUFFIX_CHARS: [char; 11] = ['-', '+', '^', '.', 'e', 'd', 'x', '(', ')', '%', ':'];
+
+/// Where Emacs puts the content of a cell in its column (`org-table-align`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Alignment {
+    Left,
+    Right,
+    Center,
+}
+
+/// Whether Emacs counts the cell as a number, as `org-table-number-regexp`
+/// does it, ignoring case.
+fn is_number(content: &str) -> bool {
+    let lowered = content.to_ascii_lowercase();
+    let unprefixed = lowered.strip_prefix(['<', '>']).unwrap_or(&lowered);
+    is_decimal(unprefixed)
+        || is_hexadecimal(unprefixed)
+        || is_radix_number(unprefixed)
+        || matches!(lowered.as_str(), "nan" | "inf" | "-inf" | "+inf" | "uinf")
+}
+
+fn is_decimal(text: &str) -> bool {
+    let Some(first_digit_idx) = text.find(|ch: char| ch.is_ascii_digit()) else {
+        return false;
+    };
+
+    let (before_digit, from_digit) = text.split_at(first_digit_idx);
+    before_digit
+        .chars()
+        .all(|ch| NUMBER_PREFIX_CHARS.contains(&ch))
+        && from_digit
+            .chars()
+            .all(|ch| ch.is_ascii_digit() || NUMBER_SUFFIX_CHARS.contains(&ch))
+}
+
+/// `0x1f`, with an optional sign.
+fn is_hexadecimal(text: &str) -> bool {
+    let unsigned = text.strip_prefix(['-', '+']).unwrap_or(text);
+    unsigned.strip_prefix("0x").is_some_and(|digits| {
+        !digits.is_empty() && digits.chars().all(|ch| ch.is_ascii_hexdigit() || ch == '.')
+    })
+}
+
+/// `16#ff`: digits in the radix given before `#`, with an optional sign.
+fn is_radix_number(text: &str) -> bool {
+    let unsigned = text.strip_prefix(['-', '+']).unwrap_or(text);
+    let Some((radix, digits)) = unsigned.split_once('#') else {
+        return false;
+    };
+
+    !radix.is_empty()
+        && radix.chars().all(|ch| ch.is_ascii_digit())
+        && !digits.is_empty()
+        && digits
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '.')
+}
+
+/// Alignment set by a cookie cell such as `<r>` or `<c10>`. Emacs reads its
+/// letter ignoring case, but only knows the lowercase ones: `<R>` and `<C>`
+/// align to the left.
+fn cookie_alignment(content: &str) -> Option<Alignment> {
+    let inner = content.strip_prefix('<')?.strip_suffix('>')?;
+    let mut chars = inner.chars();
+    let letter = chars.next()?;
+    if !chars.all(|ch| ch.is_ascii_digit()) {
+        return None;
+    }
+
+    match letter {
+        'r' => Some(Alignment::Right),
+        'c' => Some(Alignment::Center),
+        'l' | 'L' | 'R' | 'C' => Some(Alignment::Left),
+        _ => None,
+    }
+}
+
+/// Alignment Emacs gives a column: the one of its first cookie, else right
+/// when at least half of its filled cells are numbers, else left.
+fn column_alignment<'cell>(contents: impl Iterator<Item = &'cell str>) -> Alignment {
+    let mut filled_count = 0;
+    let mut number_count = 0;
+
+    for content in contents.filter(|content| !content.is_empty()) {
+        if let Some(alignment) = cookie_alignment(content) {
+            return alignment;
+        }
+        filled_count += 1;
+        if is_number(content) {
+            number_count += 1;
+        }
+    }
+
+    if number_count as f64 >= NUMBER_FRACTION * filled_count as f64 {
+        Alignment::Right
+    } else {
+        Alignment::Left
+    }
+}
+
+fn column_alignments(
+    lines: &[String],
+    block: &Range<usize>,
+    column_count: usize,
+) -> Vec<Alignment> {
+    let rows: Vec<Vec<String>> = lines[block.clone()]
+        .iter()
+        .filter(|line| !is_separator_row(line))
+        .map(|line| parse_cells(line))
+        .collect();
+
+    (0..column_count)
+        .map(|col| column_alignment(rows.iter().map(|cells| row_cell(cells, col).trim())))
+        .collect()
+}
+
 fn parse_cells(line: &str) -> Vec<String> {
     let trimmed_row = line.trim_start();
     let without_prefix = trimmed_row.strip_prefix('|').unwrap_or(trimmed_row);
@@ -31,6 +157,10 @@ fn parse_cells(line: &str) -> Vec<String> {
         .split('|')
         .map(|cell_text| cell_text.to_string())
         .collect()
+}
+
+fn row_cell(cells: &[String], col: usize) -> &str {
+    cells.get(col).map_or("", String::as_str)
 }
 
 fn collect_table_blocks(doc: &Document) -> Vec<Range<usize>> {
@@ -65,7 +195,7 @@ fn compute_col_widths(lines: &[String], block: &Range<usize>) -> Vec<usize> {
             // a table: byte length miscounts accents, char count miscounts CJK.
             let content_width = cell.trim().width();
             if col >= widths.len() {
-                widths.resize(col + 1, 0);
+                widths.resize(col + 1, MIN_COLUMN_WIDTH);
             }
             if content_width > widths[col] {
                 widths[col] = content_width;
@@ -75,18 +205,68 @@ fn compute_col_widths(lines: &[String], block: &Range<usize>) -> Vec<usize> {
     widths
 }
 
-fn format_data_row(cells: &[String], widths: &[usize]) -> String {
-    let mut out = String::from("|");
-    for (col, &col_width) in widths.iter().enumerate() {
-        let content = cells
-            .get(col)
-            .map(|raw_cell| raw_cell.trim().to_string())
-            .unwrap_or_default();
-        // `format!` pads by char count, which is not the display width.
-        let padding = " ".repeat(col_width.saturating_sub(content.width()));
-        out.push_str(&format!(" {content}{padding} |"));
+/// What is wrong with a cell, if anything. Where its content sits is free:
+/// a table Emacs aligned, numbers to the right, is correct.
+fn cell_problem(cell: &str, col: usize, col_width: usize) -> Option<String> {
+    if !cell.trim().is_empty() && (!cell.starts_with(' ') || !cell.ends_with(' ')) {
+        return Some(format!(
+            "Column {} cell missing surrounding spaces",
+            col + 1
+        ));
     }
-    out
+
+    let expected_width = col_width + 2;
+    (cell.width() != expected_width).then(|| {
+        format!(
+            "Column {} cell width {} != expected {expected_width}",
+            col + 1,
+            cell.width()
+        )
+    })
+}
+
+fn is_data_row_formatted(line: &str, indent: &str, widths: &[usize]) -> bool {
+    let cells = parse_cells(line);
+    leading_whitespace(line) == indent
+        && widths
+            .iter()
+            .enumerate()
+            .all(|(col, &col_width)| cell_problem(row_cell(&cells, col), col, col_width).is_none())
+}
+
+/// A cell as Emacs writes it (`org-table--align-field`): a space on each
+/// side, and the padding after the content, before it, or split around it
+/// with the larger half after.
+fn format_cell(content: &str, width: usize, alignment: Alignment) -> String {
+    // `format!` pads by char count, which is not the display width.
+    let padding = width.saturating_sub(content.width());
+    let padding_before = match alignment {
+        Alignment::Left => 0,
+        Alignment::Right => padding,
+        Alignment::Center => padding / 2,
+    };
+    let padding_after = padding - padding_before;
+    format!(
+        " {}{content}{} ",
+        " ".repeat(padding_before),
+        " ".repeat(padding_after)
+    )
+}
+
+/// The row with its faulty cells written as Emacs writes them. The other
+/// cells stay as they are: `--fix` must not undo what `--check` accepts.
+fn format_data_row(cells: &[String], widths: &[usize], alignments: &[Alignment]) -> String {
+    let mut row = String::from("|");
+    for (col, &col_width) in widths.iter().enumerate() {
+        let cell = row_cell(cells, col);
+        if cell_problem(cell, col, col_width).is_some() {
+            row.push_str(&format_cell(cell.trim(), col_width, alignments[col]));
+        } else {
+            row.push_str(cell);
+        }
+        row.push('|');
+    }
+    row
 }
 
 fn format_separator_row(widths: &[usize]) -> String {
@@ -139,34 +319,11 @@ impl Rule for TableFormat {
                     }
                 } else {
                     let cells = parse_cells(line);
-                    for (col, &col_width) in widths.iter().enumerate() {
-                        let cell = cells
-                            .get(col)
-                            .map(|raw_cell| raw_cell.as_str())
-                            .unwrap_or("");
-                        if !cell.trim().is_empty()
-                            && (!cell.starts_with(' ') || !cell.ends_with(' '))
-                        {
-                            violations.push(Violation::new(
-                                self.id(),
-                                line_no,
-                                format!("Column {} cell missing surrounding spaces", col + 1),
-                            ));
-                            break;
-                        }
-                        if cell.width() != col_width + 2 {
-                            violations.push(Violation::new(
-                                self.id(),
-                                line_no,
-                                format!(
-                                    "Column {} cell width {} != expected {}",
-                                    col + 1,
-                                    cell.width(),
-                                    col_width + 2
-                                ),
-                            ));
-                            break;
-                        }
+                    let first_problem = widths.iter().enumerate().find_map(|(col, &col_width)| {
+                        cell_problem(row_cell(&cells, col), col, col_width)
+                    });
+                    if let Some(message) = first_problem {
+                        violations.push(Violation::new(self.id(), line_no, message));
                     }
                 }
             }
@@ -192,16 +349,19 @@ impl Fixable for TableFormat {
             if widths.is_empty() {
                 continue;
             }
+            let alignments = column_alignments(&doc.lines, &block, widths.len());
             let indent = table_indent(&doc.lines, &block).to_string();
             for line_idx in block {
                 if noqa.is_disabled(self.id(), Some(line_idx + 1)) {
                     continue;
                 }
-                let formatted_row = if is_separator_row(&doc.lines[line_idx]) {
+                let line = &doc.lines[line_idx];
+                let formatted_row = if is_separator_row(line) {
                     format_separator_row(&widths)
+                } else if is_data_row_formatted(line, &indent, &widths) {
+                    continue;
                 } else {
-                    let cells = parse_cells(&doc.lines[line_idx]);
-                    format_data_row(&cells, &widths)
+                    format_data_row(&parse_cells(line), &widths, &alignments)
                 };
                 let new_line = format!("{indent}{formatted_row}");
                 if new_line != doc.lines[line_idx] {
@@ -222,6 +382,131 @@ mod tests {
 
     fn doc(src: &str) -> Document {
         Document::from_content(PathBuf::from("test.org"), src.to_string())
+    }
+
+    /// Tables as written by hand, and as `org-table-align` (Org 9.7) aligns
+    /// them: mostly numeric columns to the right, `<c>` and `<r>` cookies
+    /// (`<R>` aligns to the left in Emacs), empty columns one space wide.
+    const UNALIGNED_TABLES: &str = concat!(
+        "| a |\n",
+        "|-\n",
+        "| 12 |\n",
+        "| 3 |\n",
+        "\n",
+        "| abc | x |\n",
+        "| 1 | y |\n",
+        "\n",
+        "| abc | x |\n",
+        "| de | y |\n",
+        "| 1 | z |\n",
+        "\n",
+        "| abc |\n",
+        "|  |\n",
+        "| 1 |\n",
+        "\n",
+        "| <c> | <r> | <l> |\n",
+        "| abcdef | x | 12 |\n",
+        "| y | yy | 3 |\n",
+        "\n",
+        "| <R> | <C> |\n",
+        "| abc | abc |\n",
+        "| x | x |\n",
+        "\n",
+        "| a |  |\n",
+        "| b | |\n",
+        "\n",
+        "| NAN | 1X |\n",
+        "| 12345 | 12345 |\n",
+        "\n",
+        "| Name | Qty |\n",
+        "|-\n",
+        "| apple | 3 |\n",
+        "| pear | 12 |\n",
+        "|-\n",
+        "| total | 15 |\n",
+        "\n",
+        "  | indented | 1 |\n",
+        "  | x | 22 |\n",
+    );
+
+    const TABLES_ALIGNED_BY_EMACS: &str = concat!(
+        "|  a |\n",
+        "|----|\n",
+        "| 12 |\n",
+        "|  3 |\n",
+        "\n",
+        "| abc | x |\n",
+        "|   1 | y |\n",
+        "\n",
+        "| abc | x |\n",
+        "| de  | y |\n",
+        "| 1   | z |\n",
+        "\n",
+        "| abc |\n",
+        "|     |\n",
+        "|   1 |\n",
+        "\n",
+        "|  <c>   | <r> | <l> |\n",
+        "| abcdef |   x | 12  |\n",
+        "|   y    |  yy | 3   |\n",
+        "\n",
+        "| <R> | <C> |\n",
+        "| abc | abc |\n",
+        "| x   | x   |\n",
+        "\n",
+        "| a |   |\n",
+        "| b |   |\n",
+        "\n",
+        "|   NAN |    1X |\n",
+        "| 12345 | 12345 |\n",
+        "\n",
+        "| Name  | Qty |\n",
+        "|-------+-----|\n",
+        "| apple |   3 |\n",
+        "| pear  |  12 |\n",
+        "|-------+-----|\n",
+        "| total |  15 |\n",
+        "\n",
+        "  | indented |  1 |\n",
+        "  | x        | 22 |\n",
+    );
+
+    #[test]
+    fn tables_aligned_by_emacs_are_left_untouched() {
+        let mut document = doc(TABLES_ALIGNED_BY_EMACS);
+
+        let violations = TableFormat.check(&document);
+        let fix_count = TableFormat.fix(&mut document, &NoqaMap::default());
+
+        assert_eq!(
+            (violations, fix_count, document.content()),
+            (vec![], 0, TABLES_ALIGNED_BY_EMACS.to_string())
+        );
+    }
+
+    #[test]
+    fn fix_aligns_tables_like_emacs() {
+        let mut document = doc(UNALIGNED_TABLES);
+
+        TableFormat.fix(&mut document, &NoqaMap::default());
+
+        assert_eq!(document.content(), TABLES_ALIGNED_BY_EMACS);
+    }
+
+    #[test]
+    fn numbers_are_recognized_like_emacs() {
+        // Expected values given by Emacs: `org-table-number-regexp`.
+        let cells = [
+            "1,000", "12%", "-", "1e5", "0x1F", "nan", "NaN", "inf", "-inf", "Inf", "1/2", "(12)",
+            "12 kg", "3:45", "<5", "1.2.3", "+.5", "^2", "2^", "x2", "12)", "1.5x", "16#ff", "$12",
+            "12€", "1d", "e5", ".", "u-inf", "uinf",
+        ];
+        let expected = [
+            false, true, false, true, true, true, true, true, true, true, false, false, false,
+            true, true, true, true, true, true, false, true, true, true, false, false, true, false,
+            false, false, true,
+        ];
+        assert_eq!(cells.map(is_number), expected);
     }
 
     #[test]
@@ -285,7 +570,7 @@ mod tests {
         TableFormat.fix(&mut document, &NoqaMap::default());
         assert_eq!(
             document.lines,
-            vec!["| Name | Value  |", "| x    | 123456 |"]
+            vec!["| Name |  Value |", "| x    | 123456 |"]
         );
     }
 

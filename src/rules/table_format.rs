@@ -12,6 +12,19 @@ fn is_separator_row(line: &str) -> bool {
     line.trim_start().chars().all(|ch| matches!(ch, '|' | '-' | '+' | ' '))
 }
 
+fn leading_whitespace(line: &str) -> &str {
+    &line[..line.len() - line.trim_start().len()]
+}
+
+/// Indentation shared by every row of the table.
+///
+/// The table belongs to the element it is indented under (a list item for
+/// instance), so it must keep that indentation. Like Emacs, the first row
+/// decides it.
+fn table_indent<'doc>(lines: &'doc [String], block: &Range<usize>) -> &'doc str {
+    leading_whitespace(&lines[block.start])
+}
+
 fn parse_cells(line: &str) -> Vec<String> {
     let trimmed_row = line.trim_start();
     let without_prefix = trimmed_row.strip_prefix('|').unwrap_or(trimmed_row);
@@ -85,9 +98,14 @@ impl Rule for TableFormat {
         for block in collect_table_blocks(doc) {
             let widths = compute_col_widths(&doc.lines, &block);
             if widths.is_empty() { continue; }
+            let indent = table_indent(&doc.lines, &block);
             for line_idx in block {
                 let line = &doc.lines[line_idx];
                 let line_no = line_idx + 1;
+                if leading_whitespace(line) != indent {
+                    violations.push(Violation::new(self.id(), line_no,
+                        "Row indentation differs from the first row of the table"));
+                }
                 if is_separator_row(line) {
                     if line.trim_start() != format_separator_row(&widths) {
                         violations.push(Violation::new(self.id(), line_no,
@@ -123,16 +141,18 @@ impl Fixable for TableFormat {
         for block in blocks {
             let widths = compute_col_widths(&doc.lines, &block);
             if widths.is_empty() { continue; }
+            let indent = table_indent(&doc.lines, &block).to_string();
             for line_idx in block {
                 if noqa.is_disabled(self.id(), Some(line_idx + 1)) {
                     continue;
                 }
-                let new_line = if is_separator_row(&doc.lines[line_idx]) {
+                let formatted_row = if is_separator_row(&doc.lines[line_idx]) {
                     format_separator_row(&widths)
                 } else {
                     let cells = parse_cells(&doc.lines[line_idx]);
                     format_data_row(&cells, &widths)
                 };
+                let new_line = format!("{indent}{formatted_row}");
                 if new_line != doc.lines[line_idx] {
                     doc.lines[line_idx] = new_line;
                     count += 1;
@@ -289,5 +309,35 @@ mod tests {
     fn aligned_accented_table_is_clean() {
         let document = doc("| café | b |\n|------+---|\n| x    | y |\n");
         assert_eq!(TableFormat.check(&document), vec![]);
+    }
+
+    #[test]
+    fn fix_keeps_table_indentation() {
+        let mut document = doc("- item\n  | a | b |\n  | cc | d |\n");
+
+        TableFormat.fix(&mut document, &NoqaMap::default());
+
+        assert_eq!(document.lines, vec!["- item", "  | a  | b |", "  | cc | d |"]);
+        assert_eq!(TableFormat.check(&document), vec![]);
+    }
+
+    #[test]
+    fn fix_aligns_rows_on_first_row_indentation() {
+        let mut document = doc("  | a | b |\n  |---+---|\n| c | d |\n");
+
+        TableFormat.fix(&mut document, &NoqaMap::default());
+
+        assert_eq!(document.lines, vec!["  | a | b |", "  |---+---|", "  | c | d |"]);
+    }
+
+    #[test]
+    fn detects_inconsistent_row_indentation() {
+        let document = doc("  | a | b |\n| c | d |\n");
+        let expected = vec![Violation::new(
+            "ORG012",
+            2,
+            "Row indentation differs from the first row of the table",
+        )];
+        assert_eq!(TableFormat.check(&document), expected);
     }
 }

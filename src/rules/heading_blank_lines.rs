@@ -1,5 +1,9 @@
 use super::Rule;
-use crate::{document::Document, line_kind::LineKind, violation::Violation};
+use crate::{
+    document::Document,
+    line_kind::{first_line_after_metadata, LineKind},
+    violation::Violation,
+};
 
 /// ORG006 – Headings must be preceded and followed by a blank line
 /// (except at the very start/end of the file).
@@ -7,27 +11,6 @@ use crate::{document::Document, line_kind::LineKind, violation::Violation};
 /// Org requires the planning line and the drawers of a heading to follow it
 /// immediately, so the blank line is expected after this metadata instead.
 pub struct HeadingBlankLines;
-
-/// Index of the first line after the heading's planning line and drawers.
-fn first_line_after_metadata(line_kinds: &[LineKind], heading_idx: usize) -> usize {
-    let mut line_idx = heading_idx + 1;
-
-    if line_kinds.get(line_idx) == Some(&LineKind::Planning) {
-        line_idx += 1;
-    }
-
-    while line_kinds.get(line_idx) == Some(&LineKind::DrawerStart) {
-        // Drawers do not nest: the start is closed by the next `:END:`,
-        // which the classification guarantees to exist.
-        let end_offset = line_kinds[line_idx..]
-            .iter()
-            .position(|kind| *kind == LineKind::DrawerEnd)
-            .unwrap_or(line_kinds.len() - line_idx);
-        line_idx += end_offset + 1;
-    }
-
-    line_idx
-}
 
 /// Index of the closest line before `line_idx` that is not a
 /// `# noqa-next-line:` directive: the directive belongs to the heading below

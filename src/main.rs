@@ -47,7 +47,7 @@ struct Cli {
     #[arg(long, conflicts_with_all = ["check", "add_noqa", "stats"])]
     fix: bool,
 
-    /// Add # noqa comments on violating lines for the selected rules
+    /// Add # noqa comments that silence the violations of the selected rules
     #[arg(long, conflicts_with_all = ["check", "fix", "stats"])]
     add_noqa: bool,
 

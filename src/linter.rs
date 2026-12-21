@@ -4,7 +4,7 @@ use std::path::Path;
 
 use crate::{
     document::Document,
-    line_kind::{element_starts, LineKind},
+    line_kind::element_starts,
     noqa::{is_next_line_directive, NoqaMap, FILE_DIRECTIVE, NEXT_LINE_DIRECTIVE},
     rules::{all_rules, Rule, RuleSettings},
     violation::Violation,
@@ -168,15 +168,15 @@ struct NoqaPlacement {
     file_level: BTreeSet<String>,
     /// `# noqa-next-line:` directive above the element starting at the key.
     next_line: BTreeMap<usize, BTreeSet<String>>,
-    /// Comment at the end of the line, where no comment line may be inserted.
-    end_of_line: BTreeMap<usize, BTreeSet<String>>,
 }
 
 impl NoqaPlacement {
+    /// A violation inside an element (a table, a block, a drawer, a heading
+    /// with its metadata) is silenced above the element: a comment line
+    /// inside it would break it, and a comment at the end of a line would
+    /// become part of its text, or of the value of a property.
     fn from_violations(doc: &Document, violations: &[Violation]) -> Self {
-        let line_kinds = doc.line_kinds();
-        let starts = element_starts(&line_kinds);
-        let metadata_flags = heading_metadata_flags(&line_kinds);
+        let starts = element_starts(&doc.line_kinds());
         let mut placement = Self::default();
 
         for violation in violations {
@@ -185,55 +185,25 @@ impl NoqaPlacement {
                 placement.file_level.insert(rule_id);
                 continue;
             };
-            let line_idx = line_no - 1;
-            if line_idx >= doc.lines.len() {
+
+            let Some(&element_idx) = starts.get(line_no - 1) else {
                 continue;
-            }
-            let target = if metadata_flags[line_idx] {
-                placement.end_of_line.entry(line_idx)
-            } else {
-                placement.next_line.entry(starts[line_idx])
             };
-            target.or_default().insert(rule_id);
+
+            placement
+                .next_line
+                .entry(element_idx)
+                .or_default()
+                .insert(rule_id);
         }
+
         placement
     }
-}
-
-/// Planning lines and drawers: Org requires them to be contiguous (the
-/// planning line right after its heading, drawer lines between their
-/// markers), so a comment line cannot be inserted there.
-fn heading_metadata_flags(line_kinds: &[LineKind]) -> Vec<bool> {
-    let mut is_in_drawer = false;
-    line_kinds
-        .iter()
-        .map(|kind| match kind {
-            LineKind::Planning => true,
-            LineKind::DrawerStart => {
-                is_in_drawer = true;
-                true
-            }
-            LineKind::DrawerEnd => {
-                is_in_drawer = false;
-                true
-            }
-            _ => is_in_drawer,
-        })
-        .collect()
 }
 
 fn apply_noqa_comments(doc: &mut Document, violations: &[Violation]) -> usize {
     let placement = NoqaPlacement::from_violations(doc, violations);
     let mut count = 0;
-
-    // End-of-line comments do not shift lines: apply them first.
-    for (line_idx, rule_ids) in &placement.end_of_line {
-        let merged = merge_noqa_comment(&doc.lines[*line_idx], FILE_DIRECTIVE, rule_ids);
-        if merged != doc.lines[*line_idx] {
-            doc.lines[*line_idx] = merged;
-            count += 1;
-        }
-    }
 
     // Insert from the bottom so the indices still to process stay valid.
     for (element_idx, rule_ids) in placement.next_line.iter().rev() {
@@ -246,7 +216,7 @@ fn apply_noqa_comments(doc: &mut Document, violations: &[Violation]) -> usize {
             .first()
             .is_some_and(|line| line.trim_start().starts_with(FILE_DIRECTIVE));
         if has_file_directive {
-            let merged = merge_noqa_comment(&doc.lines[0], FILE_DIRECTIVE, &placement.file_level);
+            let merged = merge_into_directive(&doc.lines[0], FILE_DIRECTIVE, &placement.file_level);
             if merged != doc.lines[0] {
                 doc.lines[0] = merged;
                 count += 1;
@@ -274,7 +244,7 @@ fn insert_next_line_directive(
         .checked_sub(1)
         .filter(|&idx| is_next_line_directive(&doc.lines[idx]));
     if let Some(directive_idx) = directive_idx {
-        let merged = merge_noqa_comment(&doc.lines[directive_idx], NEXT_LINE_DIRECTIVE, rule_ids);
+        let merged = merge_into_directive(&doc.lines[directive_idx], NEXT_LINE_DIRECTIVE, rule_ids);
         if merged == doc.lines[directive_idx] {
             return 0;
         }
@@ -299,14 +269,14 @@ fn join_rule_ids(rule_ids: &BTreeSet<String>) -> String {
         .join(", ")
 }
 
-/// Merge rule IDs into the `marker` comment of a line, or append an
-/// end-of-line `marker` comment when the line has none.
-fn merge_noqa_comment(line: &str, marker: &str, rule_ids: &BTreeSet<String>) -> String {
-    let Some(pos) = line.find(marker) else {
-        return format!("{line}  {marker} {}", join_rule_ids(rule_ids));
-    };
-    let prefix = &line[..pos + marker.len()];
-    let mut merged_ids: BTreeSet<String> = line[pos + marker.len()..]
+/// Merge rule IDs into a directive line, which starts with `marker` after
+/// its indentation.
+fn merge_into_directive(line: &str, marker: &str, rule_ids: &BTreeSet<String>) -> String {
+    debug_assert!(line.trim_start().starts_with(marker));
+    let indent_len = line.len() - line.trim_start().len();
+    let (prefix, existing_ids) = line.split_at(indent_len + marker.len());
+
+    let mut merged_ids: BTreeSet<String> = existing_ids
         .split(',')
         .map(|entry| entry.trim().to_string())
         .filter(|entry| !entry.is_empty())
@@ -480,12 +450,48 @@ mod tests {
     }
 
     #[test]
-    fn add_noqa_uses_end_of_line_comment_in_heading_metadata() {
-        let content = "* H\nSCHEDULED: <2026-12-20 Sun>\t\n\ntext\n";
+    fn add_noqa_puts_directive_above_heading_metadata() {
+        let content = "* H\nSCHEDULED:\t<2026-12-20 Sun>\n\ntext\n";
 
         let result = add_noqa_then_check(content, &["ORG003"]);
 
-        let expected_content = "* H\nSCHEDULED: <2026-12-20 Sun>\t  # noqa: ORG003\n\ntext\n";
+        let expected_content =
+            "# noqa-next-line: ORG003\n* H\nSCHEDULED:\t<2026-12-20 Sun>\n\ntext\n";
+        assert_eq!(result, (1, expected_content.to_string(), vec![]));
+    }
+
+    #[test]
+    fn add_noqa_keeps_property_drawer_intact() {
+        let long_value = "x".repeat(130);
+        let content = format!("* H\n:PROPERTIES:\n:NOTE: {long_value}\n:END:  \n\ntext\n");
+
+        let result = add_noqa_then_check(&content, &["ORG002", "ORG005"]);
+
+        let expected_content = format!(
+            "# noqa-next-line: ORG002, ORG005\n* H\n:PROPERTIES:\n:NOTE: {long_value}\n:END:  \n\ntext\n"
+        );
+        assert_eq!(result, (1, expected_content, vec![]));
+    }
+
+    #[test]
+    fn add_noqa_keeps_file_property_drawer_intact() {
+        let content = ":PROPERTIES:\n:ID:       abc\n:END:\n#+title: Zettel\n";
+
+        let result = add_noqa_then_check(content, &[]);
+
+        let expected_content =
+            "# noqa: ORG010\n# noqa-next-line: ORG008\n:PROPERTIES:\n:ID:       abc\n:END:\n#+title: Zettel\n";
+        assert_eq!(result, (2, expected_content.to_string(), vec![]));
+    }
+
+    #[test]
+    fn add_noqa_puts_directive_above_drawer() {
+        let content = "* H\n\ntext\n:LOGBOOK:\n- note\twith tab\n:END:\n";
+
+        let result = add_noqa_then_check(content, &["ORG003"]);
+
+        let expected_content =
+            "* H\n\ntext\n# noqa-next-line: ORG003\n:LOGBOOK:\n- note\twith tab\n:END:\n";
         assert_eq!(result, (1, expected_content.to_string(), vec![]));
     }
 

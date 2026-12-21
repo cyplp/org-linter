@@ -118,9 +118,11 @@ fn classify_simple_line(line: &str) -> LineKind {
 
 /// Index of the first line of the element each line belongs to.
 ///
-/// A table or a verbatim block is one element: a comment cannot be placed
-/// inside it without splitting the table or changing the code. Every other
-/// line is its own element.
+/// An element is what a comment line cannot be put inside of: a table (it
+/// would be split), a verbatim block (the code would change), a drawer (a
+/// property drawer holds nothing but properties), or a heading with its
+/// metadata (see `first_line_after_metadata`). Every other line is its own
+/// element.
 pub fn element_starts(kinds: &[LineKind]) -> Vec<usize> {
     let mut starts = Vec::with_capacity(kinds.len());
     let mut line_idx = 0;
@@ -150,8 +152,41 @@ fn element_line_count(kinds: &[LineKind]) -> usize {
             let has_closing_line = kinds.get(1 + inside_count) == Some(&LineKind::BlockBoundary);
             1 + inside_count + usize::from(has_closing_line)
         }
+        LineKind::Heading { .. } => first_line_after_metadata(kinds, 0),
+        LineKind::DrawerStart => drawer_line_count(kinds),
         _ => 1,
     }
+}
+
+/// Number of lines of the drawer starting at `kinds[0]`, `:END:` included.
+fn drawer_line_count(kinds: &[LineKind]) -> usize {
+    // Drawers do not nest: the start is closed by the next `:END:`, which
+    // the classification guarantees to exist.
+    kinds
+        .iter()
+        .position(|kind| *kind == LineKind::DrawerEnd)
+        .map_or(kinds.len(), |end_idx| end_idx + 1)
+}
+
+/// Index of the first line after the metadata of the heading at
+/// `heading_idx`: its planning line and the drawers right after it.
+///
+/// Org requires the planning line to follow the heading, and the property
+/// drawer to follow them; the drawers it adds there (`:LOGBOOK:`) go with
+/// them. Nothing may be inserted in between, and the blank line that
+/// separates the heading from its text comes after them.
+pub fn first_line_after_metadata(kinds: &[LineKind], heading_idx: usize) -> usize {
+    let mut line_idx = heading_idx + 1;
+
+    if kinds.get(line_idx) == Some(&LineKind::Planning) {
+        line_idx += 1;
+    }
+
+    while kinds.get(line_idx) == Some(&LineKind::DrawerStart) {
+        line_idx += drawer_line_count(&kinds[line_idx..]);
+    }
+
+    line_idx
 }
 
 fn mark_verbatim_blocks(lines: &[String], kinds: &mut [Option<LineKind>]) {
@@ -338,6 +373,14 @@ mod tests {
     fn noqa_directives_have_their_own_kind() {
         let src = "# noqa: ORG005\n# noqa-next-line: ORG002\n# note\n";
         assert_eq!(kinds(src), vec![NoqaDirective, NoqaDirective, Comment]);
+    }
+
+    #[test]
+    fn element_starts_group_headings_with_metadata_and_drawers() {
+        let src = "* H\nSCHEDULED: x\n:PROPERTIES:\n:ID: 1\n:END:\n:LOGBOOK:\n- note\n:END:\n\
+                   text\n:NOTES:\nx\n:END:\n* B\n";
+        let expected = vec![0, 0, 0, 0, 0, 0, 0, 0, 8, 9, 9, 9, 12];
+        assert_eq!(element_starts(&kinds(src)), expected);
     }
 
     #[test]

@@ -72,13 +72,20 @@ pub fn is_next_line_directive(line: &str) -> bool {
 /// Line indices covered by a `# noqa-next-line:` directive at `directive_idx`.
 ///
 /// Stacked directives all target the first line after them. When that line
-/// starts a table or a verbatim block, the whole element is covered: a
-/// comment cannot be put inside it.
+/// starts an element (a table, a block, a drawer, a heading with its
+/// metadata), the whole element is covered: a comment cannot be put inside
+/// it. A directive written inside one, in a drawer for instance, covers the
+/// next line only.
 fn next_element_lines(lines: &[String], starts: &[usize], directive_idx: usize) -> Vec<usize> {
     let target = (directive_idx + 1..lines.len()).find(|&idx| !is_next_line_directive(&lines[idx]));
     let Some(target_idx) = target else {
         return vec![];
     };
+
+    if starts[target_idx] != target_idx {
+        return vec![target_idx];
+    }
+
     (target_idx..lines.len())
         .take_while(|&idx| starts[idx] == target_idx)
         .collect()
@@ -184,6 +191,24 @@ mod tests {
         let noqa_map = NoqaMap::from_lines(&lines(content));
         let disabled = [2, 3, 4, 5].map(|line_no| noqa_map.is_disabled("ORG005", Some(line_no)));
         assert_eq!(disabled, [true, true, true, false]);
+    }
+
+    #[test]
+    fn next_line_directive_covers_heading_metadata() {
+        let content =
+            "# noqa-next-line: ORG002\n* H\nSCHEDULED: x\n:PROPERTIES:\n:ID: 1\n:END:\ntext\n";
+        let noqa_map = NoqaMap::from_lines(&lines(content));
+        let disabled =
+            [2, 3, 4, 5, 6, 7].map(|line_no| noqa_map.is_disabled("ORG002", Some(line_no)));
+        assert_eq!(disabled, [true, true, true, true, true, false]);
+    }
+
+    #[test]
+    fn next_line_directive_inside_drawer_covers_next_line_only() {
+        let content = ":LOGBOOK:\n# noqa-next-line: ORG005\n- long\n- other\n:END:\n";
+        let noqa_map = NoqaMap::from_lines(&lines(content));
+        let disabled = [3, 4].map(|line_no| noqa_map.is_disabled("ORG005", Some(line_no)));
+        assert_eq!(disabled, [true, false]);
     }
 
     #[test]

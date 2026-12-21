@@ -45,7 +45,7 @@ every file with the `.org` extension is linted (symbolic links are followed).
 | *(none)*             | Report violations                                                 |
 | `--check`            | Report violations and exit with status `1` if any are found       |
 | `--fix`              | Fix auto-fixable violations in place                              |
-| `--add-noqa`         | Append `# noqa` comments on violating lines                       |
+| `--add-noqa`         | Add `# noqa` comments that silence the violations                 |
 | `--stats`            | Print an Org table of violation counts per rule                   |
 | `--select <IDS>`     | Only process these rule IDs, comma-separated (default: all rules) |
 | `--ignore <IDS>`     | Never process these rule IDs, comma-separated                     |
@@ -167,9 +167,11 @@ Some very long line that must stay as is ...
 ```
 
 This is a real Org comment, so it does not show up in exports, headings or
-tables. When the next line starts a table or a source block, the whole table
-or block is covered, since a comment cannot be placed inside them. Several
-`# noqa-next-line` comments in a row all apply to the line after them.
+tables. When the next line starts a table, a source block or a drawer, the
+whole element is covered, since a comment cannot be placed inside them. Above
+a heading, the comment also covers the planning line and the drawers right
+below it (`:PROPERTIES:`, `:LOGBOOK:`), which Org requires to stay there.
+Several `# noqa-next-line` comments in a row all apply to the line after them.
 
 Disable rules from a given line to the end of the file with:
 
@@ -185,9 +187,10 @@ only. Org treats it as text, so prefer `# noqa-next-line`.
 
 `--add-noqa` inserts these comments for you, which is handy to adopt the
 linter on an existing code base and fix violations progressively. It uses
-`# noqa-next-line`, indented like the line it applies to, except in planning
-lines and drawers, which must stay contiguous: there it appends the comment
-at the end of the line.
+`# noqa-next-line`, indented like the line it applies to. For a violation
+inside a table, a block, a drawer or the metadata of a heading, the comment
+goes above the whole element, so that the file keeps its structure and
+property values stay untouched.
 
 ## Development
 

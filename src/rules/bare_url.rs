@@ -1,5 +1,5 @@
 use super::{Fixable, Rule};
-use crate::{document::Document, noqa::NoqaMap, violation::Violation};
+use crate::{document::Document, line_kind::LineKind, noqa::NoqaMap, violation::Violation};
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -22,6 +22,36 @@ const MARKUP_PRE_CHARS: [char; 5] = ['-', '(', '\'', '"', '{'];
 const MARKUP_POST_CHARS: [char; 13] = [
     '-', '.', ',', ':', '!', '?', ';', '\'', '"', ')', '}', '\\', '[',
 ];
+
+/// Keywords whose value Org parses as text (`org-element-parsed-keywords`).
+///
+/// Other keywords hold raw values, such as a file name (`#+SETUPFILE`) or
+/// HTML (`#+HTML_HEAD`). The exporter parses `#+TITLE`, `#+SUBTITLE`,
+/// `#+AUTHOR` and `#+DATE` as well, but also copies them as written into
+/// metadata: the HTML `<title>` would show the brackets of the link.
+const PARSED_KEYWORDS: [&str; 1] = ["CAPTION"];
+
+/// Name of the keyword of a `#+NAME: value` or `#+NAME[short]: value` line.
+fn keyword_name(line: &str) -> Option<&str> {
+    let rest = line.trim_start().strip_prefix("#+")?;
+    let name_end = rest.find([':', '['])?;
+    Some(&rest[..name_end])
+}
+
+/// Lines where Org reads URLs as links of the text. Code, keyword values
+/// and property values are left alone: they are raw data, read as written
+/// by Org itself (`#+SETUPFILE`) or by other tools (org-roam's `ROAM_REFS`).
+fn is_org_text(kind: LineKind, line: &str) -> bool {
+    match kind {
+        LineKind::Directive => keyword_name(line).is_some_and(|name| {
+            PARSED_KEYWORDS
+                .iter()
+                .any(|parsed| name.eq_ignore_ascii_case(parsed))
+        }),
+        LineKind::Property => false,
+        _ => !kind.is_verbatim(),
+    }
+}
 
 fn starts_with_url(text: &str) -> bool {
     URL_SCHEMES.iter().any(|scheme| text.starts_with(scheme))
@@ -203,7 +233,7 @@ impl Rule for BareUrl {
             .iter()
             .enumerate()
             .flat_map(|(line_idx, line)| {
-                if line_kinds[line_idx].is_verbatim() {
+                if !is_org_text(line_kinds[line_idx], line) {
                     return vec![];
                 }
                 bare_url_ranges(line)
@@ -233,7 +263,7 @@ impl Fixable for BareUrl {
         let line_kinds = doc.line_kinds();
 
         for (line_idx, line) in doc.lines.iter_mut().enumerate() {
-            if line_kinds[line_idx].is_verbatim() {
+            if !is_org_text(line_kinds[line_idx], line) {
                 continue;
             }
             if noqa.is_disabled(self.id(), Some(line_idx + 1)) {
@@ -341,6 +371,43 @@ mod tests {
         assert_eq!(
             domain_from_url("https://example.com#section"),
             "example.com"
+        );
+    }
+
+    #[test]
+    fn keyword_and_property_values_are_left_untouched() {
+        let src = "#+SETUPFILE: https://example.com/theme.setup\n\
+                   #+HTML_HEAD: <link rel=\"stylesheet\" href=\"https://example.com/s.css\" />\n\
+                   #+TITLE: Notes on https://example.com\n\
+                   * H\n:PROPERTIES:\n:ROAM_REFS: https://example.com/paper\n:END:\n";
+
+        let violations = BareUrl::default().check(&doc(src));
+        let fixed_lines = fixed_with_title(src, Some("Title"));
+
+        assert_eq!((violations, fixed_lines), (vec![], doc(src).lines));
+    }
+
+    #[test]
+    fn caption_is_org_text() {
+        let src = "#+caption[Short]: Source: https://example.com/fig\n| a |\n";
+
+        let violations = BareUrl::default().check(&doc(src));
+        let fixed_lines = fixed_with_title(src, Some("Figure"));
+
+        let expected_lines = vec![
+            "#+caption[Short]: Source: [[https://example.com/fig][Figure]]".to_string(),
+            "| a |".to_string(),
+        ];
+        assert_eq!(
+            (violations, fixed_lines),
+            (
+                vec![Violation::new(
+                    "ORG013",
+                    1,
+                    "Bare URL: https://example.com/fig"
+                )],
+                expected_lines
+            )
         );
     }
 

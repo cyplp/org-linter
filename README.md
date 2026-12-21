@@ -147,6 +147,11 @@ org-linter --stats ~/notes
 
 ORG013 ignores URLs inside source, example, export, comment and verse
 blocks, inside `=verbatim=` and `~code~`, and in `<https://...>` links.
+It also leaves keyword and property values alone, since they are raw
+data, such as the address of a `#+SETUPFILE` or the `ROAM_REFS` of an
+org-roam note. Only `#+CAPTION` is checked: `#+TITLE` is Org text too,
+but exporters also copy it as written into metadata, such as the HTML
+`<title>`, where a link would show its brackets.
 
 When fixing it, org-linter fetches each bare URL (3-second timeout) to use the
 page `<title>` as the link description. If the page cannot be fetched, the

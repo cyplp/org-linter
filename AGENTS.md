@@ -22,5 +22,5 @@
 ## Gotchas
 - Do not commit unless explicitly asked
 - Run `cargo clippy` and `cargo check` after code changes
-- ORG013 (bare URL) ignores URLs in `#+BEGIN_SRC`/`#+END_SRC` and `#+BEGIN_EXAMPLE`/`#+END_EXAMPLE` blocks
+- ORG013 (bare URL) ignores URLs in verbatim blocks, in keyword values (except `#+CAPTION`) and in property values (`LineKind::Property`)
 - New rules: add to `all_rules()` in `src/rules/mod.rs` (single registry, fixable or not)

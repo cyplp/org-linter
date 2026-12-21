@@ -4,6 +4,8 @@
 //! block...) before deciding whether it violates anything. Doing it in one
 //! place keeps every rule consistent with Org's syntax.
 
+use std::ops::Range;
+
 /// What a line is in the structure of an Org document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineKind {
@@ -17,6 +19,9 @@ pub enum LineKind {
     DrawerStart,
     /// `:END:` closing a drawer.
     DrawerEnd,
+    /// `:KEY: value` line of a property drawer: raw data, which Org returns
+    /// as written (`org-entry-get`) and never parses as Org text.
+    Property,
     /// `#+BEGIN_X` or `#+END_X` line of a verbatim block.
     BlockBoundary,
     /// Line inside a verbatim block: code or text Org does not parse.
@@ -81,6 +86,9 @@ pub fn classify_lines(lines: &[String]) -> Vec<LineKind> {
             LineKind::Blank
         } else if let Some(end_idx) = drawer_end {
             kinds[end_idx] = Some(LineKind::DrawerEnd);
+            if is_property_drawer_start(line) {
+                mark_node_properties(lines, &mut kinds, line_idx + 1..end_idx);
+            }
             LineKind::DrawerStart
         } else if is_planning_line(line) && matches!(previous_kind, Some(LineKind::Heading { .. }))
         {
@@ -265,6 +273,37 @@ fn is_drawer_end(line: &str) -> bool {
 
 /// A drawer without `:END:` is not a drawer for Org. A heading ends the
 /// section, so a drawer cannot be closed past it, nor inside a block.
+fn is_property_drawer_start(line: &str) -> bool {
+    line.trim().eq_ignore_ascii_case(":PROPERTIES:")
+}
+
+/// `:KEY: value` or `:KEY:` line, as `org-property-re` reads it: a key of
+/// non-blank characters, colons included, closed by a colon followed by a
+/// blank or the end of the line.
+fn is_node_property(line: &str) -> bool {
+    let Some(rest) = line.trim_start().strip_prefix(':') else {
+        return false;
+    };
+
+    let key_and_colon = rest.split(char::is_whitespace).next().unwrap_or_default();
+    key_and_colon.len() > 1 && key_and_colon.ends_with(':')
+}
+
+/// Mark the `:KEY: value` lines of a property drawer. A line of another
+/// form keeps its kind: Org then no longer reads the drawer as properties,
+/// but its `:KEY: value` lines are still meant as data.
+fn mark_node_properties(
+    lines: &[String],
+    kinds: &mut [Option<LineKind>],
+    line_range: Range<usize>,
+) {
+    for line_idx in line_range {
+        if is_node_property(&lines[line_idx]) {
+            kinds[line_idx] = Some(LineKind::Property);
+        }
+    }
+}
+
 fn find_drawer_end(lines: &[String], kinds: &[Option<LineKind>], from_idx: usize) -> Option<usize> {
     for line_idx in from_idx..lines.len() {
         if kinds[line_idx].is_some() || heading_level(&lines[line_idx]).is_some() {
@@ -294,10 +333,29 @@ mod tests {
             Heading { level: 1 },
             Planning,
             DrawerStart,
-            Text,
+            Property,
             DrawerEnd,
             Blank,
             Text,
+        ];
+        assert_eq!(kinds(src), expected);
+    }
+
+    #[test]
+    fn only_property_drawers_hold_properties() {
+        let src =
+            ":properties:\n:ID:       abc\n:ROAM_ALIASES:\n:header-args:python: :results output\n\
+                   not a property\n:END:\n:LOGBOOK:\n:foo: bar\n:END:\n";
+        let expected = vec![
+            DrawerStart,
+            Property,
+            Property,
+            Property,
+            Text,
+            DrawerEnd,
+            DrawerStart,
+            Text,
+            DrawerEnd,
         ];
         assert_eq!(kinds(src), expected);
     }

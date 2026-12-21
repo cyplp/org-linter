@@ -215,3 +215,97 @@ fn fix_warns_about_unfixable_selected_rules() {
         "warning: cannot fix automatically: ORG005\n"
     );
 }
+
+fn stdout_of(output: &Output) -> String {
+    String::from_utf8(output.stdout.clone()).unwrap()
+}
+
+#[test]
+fn check_reports_violations_and_fails() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("notes.org"), "text\n* A\n").unwrap();
+
+    let output = run_linter_in(dir.path(), &["--check", "--select", "ORG006,ORG008,ORG010", "notes.org"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stdout_of(&output),
+        "notes.org:1 [ORG008] First content line should be a heading or #+TITLE\n\
+         notes.org:2 [ORG006] Heading should be preceded by a blank line\n"
+    );
+}
+
+#[test]
+fn file_level_violation_has_no_line_number() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("notes.org"), "* A").unwrap();
+
+    let output = run_linter_in(dir.path(), &["--select", "ORG009", "notes.org"]);
+
+    assert_eq!(stdout_of(&output), "notes.org [ORG009] File does not end with a newline\n");
+}
+
+#[test]
+fn report_without_check_succeeds_despite_violations() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("notes.org"), "* A\n* B\n").unwrap();
+
+    let output = run_linter_in(dir.path(), &["--select", "ORG007", "notes.org"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(stdout_of(&output), "notes.org:2 [ORG007] Multiple top-level headings in the same document\n");
+}
+
+#[test]
+fn fix_rewrites_files_found_in_directory() {
+    let dir = TempDir::new().unwrap();
+    let sub_dir = dir.path().join("sub");
+    fs::create_dir(&sub_dir).unwrap();
+    fs::write(sub_dir.join("notes.org"), "* A  \n\n\n\ntext\t1\n").unwrap();
+    fs::write(sub_dir.join("notes.md"), "trailing  \n").unwrap();
+
+    let output = run_linter_in(dir.path(), &["--fix", "sub"]);
+
+    let contents = (
+        fs::read_to_string(sub_dir.join("notes.org")).unwrap(),
+        fs::read_to_string(sub_dir.join("notes.md")).unwrap(),
+    );
+    assert_eq!(stdout_of(&output), "sub/notes.org: fixed 4 issue(s)\n");
+    assert_eq!(contents, ("* A\n\ntext    1\n".to_string(), "trailing  \n".to_string()));
+}
+
+#[test]
+fn stats_prints_org_table_sorted_by_count() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("a.org"), "* A  \n* B  \n").unwrap();
+
+    let output = run_linter_in(dir.path(), &["--stats", "--select", "ORG002,ORG007", "a.org"]);
+
+    assert_eq!(
+        stdout_of(&output),
+        "| Rule   | Occurrences |\n\
+         |--------+-------------|\n\
+         | ORG002 |           2 |\n\
+         | ORG007 |           1 |\n"
+    );
+}
+
+#[test]
+fn list_rules_shows_every_rule() {
+    let output = run_linter(&["--list-rules"]);
+
+    let rule_ids: Vec<String> = stdout_of(&output)
+        .lines()
+        .skip(2)
+        .map(|line| line.split_whitespace().next().unwrap().to_string())
+        .collect();
+    let expected: Vec<String> = (1..=13).map(|number| format!("ORG{number:03}")).collect();
+    assert_eq!(rule_ids, expected);
+}
+
+#[test]
+fn modes_are_mutually_exclusive() {
+    let output = run_linter(&["--check", "--fix", "notes.org"]);
+
+    assert_eq!(output.status.code(), Some(2));
+}

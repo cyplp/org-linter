@@ -8,7 +8,7 @@ use super::Rule;
 pub struct FirstLineHeading;
 
 fn is_content(kind: LineKind) -> bool {
-    !matches!(kind, LineKind::Blank | LineKind::Comment)
+    !matches!(kind, LineKind::Blank | LineKind::Comment | LineKind::NoqaDirective)
 }
 
 /// A `#+` line is accepted too: a file commonly starts with `#+TITLE` and

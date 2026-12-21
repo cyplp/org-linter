@@ -130,14 +130,19 @@ org-linter --fix --no-network notes.org
 
 ## Suppressing violations
 
-Disable rules for a single line with an inline comment:
+Disable rules for the next line with a comment on its own line:
 
 ```org
-Some very long line that must stay as is ...  # noqa: ORG005
+# noqa-next-line: ORG005
+Some very long line that must stay as is ...
 ```
 
-Disable rules from a given line to the end of the file with a comment on its
-own line:
+This is a real Org comment, so it does not show up in exports, headings or
+tables. When the next line starts a table or a source block, the whole table
+or block is covered, since a comment cannot be placed inside them. Several
+`# noqa-next-line` comments in a row all apply to the line after them.
+
+Disable rules from a given line to the end of the file with:
 
 ```org
 # noqa: ORG005, ORG013
@@ -146,8 +151,14 @@ own line:
 A file-level `# noqa` also silences violations that are not tied to a line
 (e.g. ORG010).
 
+A `# noqa: ...` comment at the end of a line disables rules for that line
+only. Org treats it as text, so prefer `# noqa-next-line`.
+
 `--add-noqa` inserts these comments for you, which is handy to adopt the
-linter on an existing code base and fix violations progressively.
+linter on an existing code base and fix violations progressively. It uses
+`# noqa-next-line`, indented like the line it applies to, except in planning
+lines and drawers, which must stay contiguous: there it appends the comment
+at the end of the line.
 
 ## Development
 

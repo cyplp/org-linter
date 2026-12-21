@@ -22,6 +22,8 @@ pub enum LineKind {
     TableRow,
     /// `#` alone or followed by a space.
     Comment,
+    /// `# noqa:` or `# noqa-next-line:` comment of the linter itself.
+    NoqaDirective,
     /// `#+KEYWORD` line (or `#!`) outside verbatim blocks.
     Directive,
     Text,
@@ -50,6 +52,8 @@ const VERBATIM_BLOCKS: [&str; 5] = ["SRC", "EXAMPLE", "EXPORT", "COMMENT", "VERS
 const BLOCK_BEGIN_PREFIX: &str = "#+BEGIN_";
 
 const PLANNING_KEYWORDS: [&str; 3] = ["SCHEDULED:", "DEADLINE:", "CLOSED:"];
+
+const NOQA_DIRECTIVE_PREFIXES: [&str; 2] = ["# noqa:", "# noqa-next-line:"];
 
 /// Classify every line of a document.
 pub fn classify_lines(lines: &[String]) -> Vec<LineKind> {
@@ -88,7 +92,9 @@ pub fn classify_lines(lines: &[String]) -> Vec<LineKind> {
 /// Kinds that depend on the line alone, once structure has been handled.
 fn classify_simple_line(line: &str) -> LineKind {
     let trimmed = line.trim_start();
-    if trimmed == "#" || trimmed.starts_with("# ") {
+    if NOQA_DIRECTIVE_PREFIXES.iter().any(|prefix| trimmed.starts_with(prefix)) {
+        LineKind::NoqaDirective
+    } else if trimmed == "#" || trimmed.starts_with("# ") {
         LineKind::Comment
     } else if trimmed.starts_with("#+") || trimmed.starts_with("#!") {
         LineKind::Directive
@@ -96,6 +102,38 @@ fn classify_simple_line(line: &str) -> LineKind {
         LineKind::TableRow
     } else {
         LineKind::Text
+    }
+}
+
+/// Index of the first line of the element each line belongs to.
+///
+/// A table or a verbatim block is one element: a comment cannot be placed
+/// inside it without splitting the table or changing the code. Every other
+/// line is its own element.
+pub fn element_starts(kinds: &[LineKind]) -> Vec<usize> {
+    let mut starts = Vec::with_capacity(kinds.len());
+    let mut line_idx = 0;
+
+    while line_idx < kinds.len() {
+        let line_count = element_line_count(&kinds[line_idx..]);
+        starts.extend(std::iter::repeat_n(line_idx, line_count));
+        line_idx += line_count;
+    }
+
+    starts
+}
+
+/// Number of lines of the element starting at `kinds[0]`.
+fn element_line_count(kinds: &[LineKind]) -> usize {
+    match kinds[0] {
+        LineKind::TableRow => kinds.iter().take_while(|kind| **kind == LineKind::TableRow).count(),
+        // Scanning forward, the first boundary met is a begin line.
+        LineKind::BlockBoundary => {
+            let inside_count = kinds[1..].iter().take_while(|kind| **kind == LineKind::InsideBlock).count();
+            let has_closing_line = kinds.get(1 + inside_count) == Some(&LineKind::BlockBoundary);
+            1 + inside_count + usize::from(has_closing_line)
+        }
+        _ => 1,
     }
 }
 
@@ -246,5 +284,17 @@ mod tests {
     #[test]
     fn star_without_space_is_not_heading() {
         assert_eq!(kinds("*bold* text\n**\n"), vec![Text, Heading { level: 2 }]);
+    }
+
+    #[test]
+    fn noqa_directives_have_their_own_kind() {
+        let src = "# noqa: ORG005\n# noqa-next-line: ORG002\n# note\n";
+        assert_eq!(kinds(src), vec![NoqaDirective, NoqaDirective, Comment]);
+    }
+
+    #[test]
+    fn element_starts_group_tables_and_blocks() {
+        let src = "text\n| a |\n| b |\n#+BEGIN_SRC\ncode\n#+END_SRC\n#+BEGIN_SRC\n#+END_SRC\nafter\n";
+        assert_eq!(element_starts(&kinds(src)), vec![0, 1, 1, 3, 3, 3, 6, 6, 8]);
     }
 }

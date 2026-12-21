@@ -200,6 +200,10 @@ impl Rule for BareUrl {
             }).collect::<Vec<_>>()
         }).collect()
     }
+
+    fn as_fixable(&self) -> Option<&dyn Fixable> {
+        Some(self)
+    }
 }
 
 impl Fixable for BareUrl {

@@ -4,7 +4,7 @@ use std::path::Path;
 use crate::{
     document::Document,
     noqa::NoqaMap,
-    rules::{all_rules, fixable_rules, Rule, FixableRule},
+    rules::{all_rules, Rule},
     violation::Violation,
 };
 
@@ -50,11 +50,12 @@ pub fn fix_file(path: &Path, selected: &[String]) -> std::io::Result<usize> {
     let mut doc = Document::from_path(path)?;
     let mut total = 0;
 
-    for rule in filter_fixable_rules(selected) {
+    let rules = filter_rules(selected);
+    for fixable in rules.iter().filter_map(|rule| rule.as_fixable()) {
         // A previous rule may have removed lines: the noqa line numbers
         // must be computed again on the current state of the document.
         let noqa = NoqaMap::from_lines(&doc.lines);
-        total += rule.fix(&mut doc, &noqa);
+        total += fixable.fix(&mut doc, &noqa);
     }
 
     if total > 0 {
@@ -84,17 +85,6 @@ pub fn add_noqa_to_file(path: &Path, selected: &[String]) -> std::io::Result<usi
 
 fn filter_rules(selected: &[String]) -> Vec<Box<dyn Rule>> {
     let rules = all_rules();
-    if selected.is_empty() {
-        rules
-    } else {
-        rules.into_iter()
-            .filter(|rule| selected.iter().any(|id| id == rule.id()))
-            .collect()
-    }
-}
-
-fn filter_fixable_rules(selected: &[String]) -> Vec<Box<dyn FixableRule>> {
-    let rules = fixable_rules();
     if selected.is_empty() {
         rules
     } else {

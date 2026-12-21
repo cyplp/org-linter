@@ -18,6 +18,10 @@ impl Rule for TrailingSpaces {
             .map(|(line_idx, _)| Violation::new(self.id(), line_idx + 1, "Trailing whitespace"))
             .collect()
     }
+
+    fn as_fixable(&self) -> Option<&dyn Fixable> {
+        Some(self)
+    }
 }
 
 impl Fixable for TrailingSpaces {

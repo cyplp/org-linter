@@ -164,15 +164,16 @@ cargo run -- --check path/to/file.org
 - `src/rules/`: one module per rule, each with its own tests.
 
 Every rule implements the `Rule` trait (`id`, `description`, `check`).
-Rules that can repair violations also implement `Fixable` and are registered
-with the `impl_fixable_rule!` macro.
+Rules that can repair violations also implement `Fixable` and return
+themselves from `Rule::as_fixable`.
 
 ### Adding a rule
 
 1. Create a module in `src/rules/` implementing `Rule` (and `Fixable` if
    relevant), with its tests built on `Document::from_content()`.
-2. Register it in `all_rules()` in `src/rules/mod.rs`.
-3. If fixable, add it to `fixable_rules()` and call `impl_fixable_rule!`.
+2. If fixable, implement `as_fixable` in its `Rule` impl to return
+   `Some(self)`.
+3. Register it in `all_rules()` in `src/rules/mod.rs`.
 
 ## License
 

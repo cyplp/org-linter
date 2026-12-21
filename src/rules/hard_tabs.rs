@@ -18,6 +18,10 @@ impl Rule for HardTabs {
             .map(|(line_idx, _)| Violation::new(self.id(), line_idx + 1, "Hard tab character found"))
             .collect()
     }
+
+    fn as_fixable(&self) -> Option<&dyn Fixable> {
+        Some(self)
+    }
 }
 
 impl Fixable for HardTabs {

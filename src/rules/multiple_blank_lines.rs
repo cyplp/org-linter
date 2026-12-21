@@ -35,6 +35,10 @@ impl Rule for MultipleBlankLines {
         }
         violations
     }
+
+    fn as_fixable(&self) -> Option<&dyn Fixable> {
+        Some(self)
+    }
 }
 
 impl Fixable for MultipleBlankLines {

@@ -132,6 +132,10 @@ impl Rule for TableFormat {
         }
         violations
     }
+
+    fn as_fixable(&self) -> Option<&dyn Fixable> {
+        Some(self)
+    }
 }
 
 impl Fixable for TableFormat {

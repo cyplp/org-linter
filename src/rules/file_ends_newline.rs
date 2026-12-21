@@ -32,6 +32,10 @@ impl Rule for FileEndsNewline {
         }
         vec![]
     }
+
+    fn as_fixable(&self) -> Option<&dyn Fixable> {
+        Some(self)
+    }
 }
 
 impl Fixable for FileEndsNewline {

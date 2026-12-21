@@ -10,7 +10,7 @@
 ## Architecture
 - Entry point: `src/main.rs`
 - `Document::from_content()` for tests (no file path needed)
-- Rules: `Rule` trait (check), `Fixable` trait (fix). Fixable rules use `impl_fixable_rule!` macro.
+- Rules: `Rule` trait (check), `Fixable` trait (fix). Fixable rules return `Some(self)` from `Rule::as_fixable`.
 - Rules in `src/rules/` include their own tests.
 
 ## Conventions
@@ -23,4 +23,4 @@
 - Do not commit unless explicitly asked
 - Run `cargo clippy` and `cargo check` after code changes
 - ORG013 (bare URL) ignores URLs in `#+BEGIN_SRC`/`#+END_SRC` and `#+BEGIN_EXAMPLE`/`#+END_EXAMPLE` blocks
-- New rules: add to `all_rules()` (and `fixable_rules()` if applicable) in `src/rules/mod.rs`
+- New rules: add to `all_rules()` in `src/rules/mod.rs` (single registry, fixable or not)

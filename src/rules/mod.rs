@@ -5,6 +5,14 @@ pub trait Rule: Send + Sync {
     fn id(&self) -> &str;
     fn description(&self) -> &str;
     fn check(&self, doc: &Document) -> Vec<Violation>;
+
+    /// The fixing capability of the rule, if it has one.
+    ///
+    /// Lets a single registry hold every rule: callers ask each rule whether
+    /// it can fix instead of maintaining a second list of fixable rules.
+    fn as_fixable(&self) -> Option<&dyn Fixable> {
+        None
+    }
 }
 
 /// Rules that can automatically repair violations.
@@ -63,42 +71,6 @@ pub fn all_rules() -> Vec<Box<dyn Rule>> {
     ]
 }
 
-/// Build the list of fixable rules (returns trait objects via a helper enum).
-pub fn fixable_rules() -> Vec<Box<dyn FixableRule>> {
-    vec![
-        Box::new(TrailingSpaces),
-        Box::new(HardTabs),
-        Box::new(MultipleBlankLines::default()),
-        Box::new(FileEndsNewline),
-        Box::new(TableFormat),
-        Box::new(BareUrl::default()),
-    ]
-}
-
-/// Combines both traits so we can store fixable rules as a single trait object.
-pub trait FixableRule: Send + Sync {
-    fn id(&self) -> &str;
-    fn check(&self, doc: &Document) -> Vec<Violation>;
-    fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize;
-}
-
-macro_rules! impl_fixable_rule {
-    ($t:ty) => {
-        impl FixableRule for $t {
-            fn id(&self) -> &str { Rule::id(self) }
-            fn check(&self, doc: &Document) -> Vec<Violation> { Rule::check(self, doc) }
-            fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize { Fixable::fix(self, doc, noqa) }
-        }
-    };
-}
-
-impl_fixable_rule!(TrailingSpaces);
-impl_fixable_rule!(HardTabs);
-impl_fixable_rule!(MultipleBlankLines);
-impl_fixable_rule!(FileEndsNewline);
-impl_fixable_rule!(TableFormat);
-impl_fixable_rule!(BareUrl);
-
 /// Heading level of each line, `None` for non-heading lines.
 ///
 /// A `*` line inside a verbatim block (e.g. an Org snippet in a source
@@ -120,4 +92,19 @@ pub fn heading_level(line: &str) -> Option<usize> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixable_rules_expose_their_fix() {
+        let fixable_ids: Vec<String> = all_rules()
+            .iter()
+            .filter(|rule| rule.as_fixable().is_some())
+            .map(|rule| rule.id().to_string())
+            .collect();
+        assert_eq!(fixable_ids, vec!["ORG002", "ORG003", "ORG004", "ORG009", "ORG012", "ORG013"]);
+    }
 }

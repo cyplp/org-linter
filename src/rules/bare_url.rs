@@ -117,13 +117,29 @@ fn decode_entities(text: &str) -> String {
         .replace("&apos;", "'")
 }
 
+/// Make a page title usable as an Org link description.
+///
+/// Brackets would close the `[[url][description]]` link early, and a title
+/// spanning several lines would split the link: Org links fit on one line.
+fn sanitize_description(title: &str) -> String {
+    title
+        .replace('[', "(")
+        .replace(']', ")")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn extract_title(html: &str) -> Option<String> {
-    let lower = html.to_lowercase();
+    // ASCII lowercasing keeps byte offsets identical to `html`, so the
+    // indices found below can slice the original text. `to_lowercase` would
+    // not: some characters change byte length (e.g. `İ`).
+    let lower = html.to_ascii_lowercase();
     let tag_start = lower.find("<title")?;
     let content_start = lower[tag_start..].find('>')? + tag_start + 1;
     let content_end = lower[content_start..].find("</title>")? + content_start;
-    let title = html[content_start..content_end].trim();
-    if title.is_empty() { None } else { Some(decode_entities(title)) }
+    let title = sanitize_description(&decode_entities(&html[content_start..content_end]));
+    if title.is_empty() { None } else { Some(title) }
 }
 
 fn fetch_description(url: &str, client: &reqwest::blocking::Client, timeout: Duration) -> String {
@@ -393,5 +409,29 @@ mod tests {
         BareUrl { timeout_secs: 3 }.fix(&mut document, &NoqaMap::default());
 
         assert_eq!(document.lines, vec!["See [[https://x.invalid/][x.invalid]]."]);
+    }
+
+    #[test]
+    fn extract_title_replaces_brackets() {
+        let html = "<title>[RFC] Foo [draft]</title>";
+        assert_eq!(extract_title(html), Some("(RFC) Foo (draft)".to_string()));
+    }
+
+    #[test]
+    fn extract_title_joins_lines() {
+        let html = "<title>\n  Multi\n  line   title\n</title>";
+        assert_eq!(extract_title(html), Some("Multi line title".to_string()));
+    }
+
+    #[test]
+    fn extract_title_after_case_changing_characters() {
+        let html = "<html lang=\"İİİ\"><title>Ünïcode</title></html>";
+        assert_eq!(extract_title(html), Some("Ünïcode".to_string()));
+    }
+
+    #[test]
+    fn extract_title_with_uppercase_tag() {
+        let html = "<TITLE>Upper</TITLE>";
+        assert_eq!(extract_title(html), Some("Upper".to_string()));
     }
 }

@@ -8,7 +8,9 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineKind {
     Blank,
-    Heading { level: usize },
+    Heading {
+        level: usize,
+    },
     /// `SCHEDULED:`, `DEADLINE:` or `CLOSED:` right after a heading.
     Planning,
     /// `:NAME:` opening a drawer that is closed by `:END:`.
@@ -66,7 +68,9 @@ pub fn classify_lines(lines: &[String]) -> Vec<LineKind> {
         }
 
         let line = &lines[line_idx];
-        let previous_kind = line_idx.checked_sub(1).and_then(|previous_idx| kinds[previous_idx]);
+        let previous_kind = line_idx
+            .checked_sub(1)
+            .and_then(|previous_idx| kinds[previous_idx]);
         let drawer_end = is_drawer_start(line)
             .then(|| find_drawer_end(lines, &kinds, line_idx + 1))
             .flatten();
@@ -78,7 +82,8 @@ pub fn classify_lines(lines: &[String]) -> Vec<LineKind> {
         } else if let Some(end_idx) = drawer_end {
             kinds[end_idx] = Some(LineKind::DrawerEnd);
             LineKind::DrawerStart
-        } else if is_planning_line(line) && matches!(previous_kind, Some(LineKind::Heading { .. })) {
+        } else if is_planning_line(line) && matches!(previous_kind, Some(LineKind::Heading { .. }))
+        {
             LineKind::Planning
         } else {
             classify_simple_line(line)
@@ -86,13 +91,19 @@ pub fn classify_lines(lines: &[String]) -> Vec<LineKind> {
         kinds[line_idx] = Some(kind);
     }
 
-    kinds.into_iter().map(|kind| kind.unwrap_or(LineKind::Text)).collect()
+    kinds
+        .into_iter()
+        .map(|kind| kind.unwrap_or(LineKind::Text))
+        .collect()
 }
 
 /// Kinds that depend on the line alone, once structure has been handled.
 fn classify_simple_line(line: &str) -> LineKind {
     let trimmed = line.trim_start();
-    if NOQA_DIRECTIVE_PREFIXES.iter().any(|prefix| trimmed.starts_with(prefix)) {
+    if NOQA_DIRECTIVE_PREFIXES
+        .iter()
+        .any(|prefix| trimmed.starts_with(prefix))
+    {
         LineKind::NoqaDirective
     } else if trimmed == "#" || trimmed.starts_with("# ") {
         LineKind::Comment
@@ -126,10 +137,16 @@ pub fn element_starts(kinds: &[LineKind]) -> Vec<usize> {
 /// Number of lines of the element starting at `kinds[0]`.
 fn element_line_count(kinds: &[LineKind]) -> usize {
     match kinds[0] {
-        LineKind::TableRow => kinds.iter().take_while(|kind| **kind == LineKind::TableRow).count(),
+        LineKind::TableRow => kinds
+            .iter()
+            .take_while(|kind| **kind == LineKind::TableRow)
+            .count(),
         // Scanning forward, the first boundary met is a begin line.
         LineKind::BlockBoundary => {
-            let inside_count = kinds[1..].iter().take_while(|kind| **kind == LineKind::InsideBlock).count();
+            let inside_count = kinds[1..]
+                .iter()
+                .take_while(|kind| **kind == LineKind::InsideBlock)
+                .count();
             let has_closing_line = kinds.get(1 + inside_count) == Some(&LineKind::BlockBoundary);
             1 + inside_count + usize::from(has_closing_line)
         }
@@ -187,17 +204,24 @@ fn heading_level(line: &str) -> Option<usize> {
 
 fn is_planning_line(line: &str) -> bool {
     let trimmed = line.trim_start();
-    PLANNING_KEYWORDS.iter().any(|keyword| trimmed.starts_with(keyword))
+    PLANNING_KEYWORDS
+        .iter()
+        .any(|keyword| trimmed.starts_with(keyword))
 }
 
 fn is_drawer_start(line: &str) -> bool {
     let trimmed = line.trim();
-    let Some(name) = trimmed.strip_prefix(':').and_then(|rest| rest.strip_suffix(':')) else {
+    let Some(name) = trimmed
+        .strip_prefix(':')
+        .and_then(|rest| rest.strip_suffix(':'))
+    else {
         return false;
     };
     !name.is_empty()
         && !name.eq_ignore_ascii_case("END")
-        && name.chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-')
+        && name
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-')
 }
 
 fn is_drawer_end(line: &str) -> bool {
@@ -231,7 +255,15 @@ mod tests {
     #[test]
     fn classifies_heading_section() {
         let src = "* TODO x\nSCHEDULED: <2026-12-20 Sun>\n:PROPERTIES:\n:ID: 1\n:END:\n\ntext\n";
-        let expected = vec![Heading { level: 1 }, Planning, DrawerStart, Text, DrawerEnd, Blank, Text];
+        let expected = vec![
+            Heading { level: 1 },
+            Planning,
+            DrawerStart,
+            Text,
+            DrawerEnd,
+            Blank,
+            Text,
+        ];
         assert_eq!(kinds(src), expected);
     }
 
@@ -245,7 +277,14 @@ mod tests {
     #[test]
     fn verbatim_block_covers_markers_and_content() {
         let src = "text\n#+begin_src org\n* code\n\n#+end_src\nafter\n";
-        let expected = vec![Text, BlockBoundary, InsideBlock, InsideBlock, BlockBoundary, Text];
+        let expected = vec![
+            Text,
+            BlockBoundary,
+            InsideBlock,
+            InsideBlock,
+            BlockBoundary,
+            Text,
+        ];
         assert_eq!(kinds(src), expected);
     }
 
@@ -256,7 +295,10 @@ mod tests {
 
     #[test]
     fn org_markup_block_is_not_verbatim() {
-        assert_eq!(kinds("#+BEGIN_QUOTE\ntext\n#+END_QUOTE\n"), vec![Directive, Text, Directive]);
+        assert_eq!(
+            kinds("#+BEGIN_QUOTE\ntext\n#+END_QUOTE\n"),
+            vec![Directive, Text, Directive]
+        );
     }
 
     #[test]
@@ -267,7 +309,10 @@ mod tests {
 
     #[test]
     fn unterminated_drawer_is_text() {
-        assert_eq!(kinds("* x\n:PROPERTIES:\n:ID: 1\n"), vec![Heading { level: 1 }, Text, Text]);
+        assert_eq!(
+            kinds("* x\n:PROPERTIES:\n:ID: 1\n"),
+            vec![Heading { level: 1 }, Text, Text]
+        );
     }
 
     #[test]
@@ -278,7 +323,10 @@ mod tests {
 
     #[test]
     fn planning_needs_a_heading_just_before() {
-        assert_eq!(kinds("text\nSCHEDULED: <2026-12-20 Sun>\n"), vec![Text, Text]);
+        assert_eq!(
+            kinds("text\nSCHEDULED: <2026-12-20 Sun>\n"),
+            vec![Text, Text]
+        );
     }
 
     #[test]
@@ -294,7 +342,8 @@ mod tests {
 
     #[test]
     fn element_starts_group_tables_and_blocks() {
-        let src = "text\n| a |\n| b |\n#+BEGIN_SRC\ncode\n#+END_SRC\n#+BEGIN_SRC\n#+END_SRC\nafter\n";
+        let src =
+            "text\n| a |\n| b |\n#+BEGIN_SRC\ncode\n#+END_SRC\n#+BEGIN_SRC\n#+END_SRC\nafter\n";
         assert_eq!(element_starts(&kinds(src)), vec![0, 1, 1, 3, 3, 3, 6, 6, 8]);
     }
 }

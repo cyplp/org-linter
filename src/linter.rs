@@ -21,7 +21,11 @@ pub struct LintOptions {
 
 impl LintOptions {
     fn is_rule_enabled(&self, rule_id: &str) -> bool {
-        let is_selected = self.selected.is_empty() || self.selected.iter().any(|selected_id| selected_id == rule_id);
+        let is_selected = self.selected.is_empty()
+            || self
+                .selected
+                .iter()
+                .any(|selected_id| selected_id == rule_id);
         let is_ignored = self.ignored.iter().any(|ignored_id| ignored_id == rule_id);
         is_selected && !is_ignored
     }
@@ -29,7 +33,10 @@ impl LintOptions {
     /// Selected or ignored IDs that match no rule, most likely typos: running
     /// anyway would silently skip the rule the user meant.
     pub fn unknown_rule_ids(&self) -> Vec<String> {
-        let known_ids: Vec<String> = all_rules(&self.settings).iter().map(|rule| rule.id().to_string()).collect();
+        let known_ids: Vec<String> = all_rules(&self.settings)
+            .iter()
+            .map(|rule| rule.id().to_string())
+            .collect();
         let mut unknown_ids: Vec<String> = self
             .selected
             .iter()
@@ -75,7 +82,10 @@ impl LintResult {
     pub fn print(&self) {
         for violation in &self.violations {
             match violation.line {
-                Some(line_no) => println!("{}:{} [{}] {}", self.path, line_no, violation.rule, violation.message),
+                Some(line_no) => println!(
+                    "{}:{} [{}] {}",
+                    self.path, line_no, violation.rule, violation.message
+                ),
                 None => println!("{} [{}] {}", self.path, violation.rule, violation.message),
             }
         }
@@ -87,7 +97,8 @@ impl LintResult {
 pub fn check_file(path: &Path, options: &LintOptions) -> std::io::Result<LintResult> {
     let doc = Document::from_path(path)?;
     let noqa = NoqaMap::from_lines(&doc.lines);
-    let mut violations: Vec<Violation> = options.enabled_rules()
+    let mut violations: Vec<Violation> = options
+        .enabled_rules()
         .iter()
         .flat_map(|rule| {
             rule.check(&doc)
@@ -98,7 +109,10 @@ pub fn check_file(path: &Path, options: &LintOptions) -> std::io::Result<LintRes
     // Read the file from top to bottom: file-level violations first, then by
     // line. The sort is stable, so rules keep their order on a same line.
     violations.sort_by_key(|violation| violation.line);
-    Ok(LintResult { path: path.display().to_string(), violations })
+    Ok(LintResult {
+        path: path.display().to_string(),
+        violations,
+    })
 }
 
 /// Apply selected fixable rules to a file and write it back if changed.
@@ -126,7 +140,8 @@ pub fn fix_file(path: &Path, options: &LintOptions) -> std::io::Result<usize> {
 /// Returns the number of lines modified.
 pub fn add_noqa_to_file(path: &Path, options: &LintOptions) -> std::io::Result<usize> {
     let mut doc = Document::from_path(path)?;
-    let violations: Vec<Violation> = options.enabled_rules()
+    let violations: Vec<Violation> = options
+        .enabled_rules()
         .iter()
         .flat_map(|rule| rule.check(&doc).into_iter())
         .collect();
@@ -231,7 +246,10 @@ fn apply_noqa_comments(doc: &mut Document, violations: &[Violation]) -> usize {
                 count += 1;
             }
         } else {
-            doc.lines.insert(0, format!("{FILE_DIRECTIVE} {}", join_rule_ids(&placement.file_level)));
+            doc.lines.insert(
+                0,
+                format!("{FILE_DIRECTIVE} {}", join_rule_ids(&placement.file_level)),
+            );
             count += 1;
         }
     }
@@ -241,8 +259,14 @@ fn apply_noqa_comments(doc: &mut Document, violations: &[Violation]) -> usize {
 
 /// Put a `# noqa-next-line:` directive above the element, merging into the
 /// directive already there if any. Returns the number of lines changed.
-fn insert_next_line_directive(doc: &mut Document, element_idx: usize, rule_ids: &BTreeSet<String>) -> usize {
-    let directive_idx = element_idx.checked_sub(1).filter(|&idx| is_next_line_directive(&doc.lines[idx]));
+fn insert_next_line_directive(
+    doc: &mut Document,
+    element_idx: usize,
+    rule_ids: &BTreeSet<String>,
+) -> usize {
+    let directive_idx = element_idx
+        .checked_sub(1)
+        .filter(|&idx| is_next_line_directive(&doc.lines[idx]));
     if let Some(directive_idx) = directive_idx {
         let merged = merge_noqa_comment(&doc.lines[directive_idx], NEXT_LINE_DIRECTIVE, rule_ids);
         if merged == doc.lines[directive_idx] {
@@ -262,7 +286,11 @@ fn insert_next_line_directive(doc: &mut Document, element_idx: usize, rule_ids: 
 }
 
 fn join_rule_ids(rule_ids: &BTreeSet<String>) -> String {
-    rule_ids.iter().map(String::as_str).collect::<Vec<_>>().join(", ")
+    rule_ids
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Merge rule IDs into the `marker` comment of a line, or append an
@@ -301,7 +329,11 @@ mod tests {
             ignored: vec!["ORG002".to_string()],
             ..LintOptions::default()
         };
-        let enabled_ids: Vec<String> = options.enabled_rules().iter().map(|rule| rule.id().to_string()).collect();
+        let enabled_ids: Vec<String> = options
+            .enabled_rules()
+            .iter()
+            .map(|rule| rule.id().to_string())
+            .collect();
         assert_eq!(enabled_ids, vec!["ORG003"]);
     }
 
@@ -318,7 +350,10 @@ mod tests {
     #[test]
     fn selected_unfixable_rule_ids_ignores_fixable_rules() {
         let options = options_selecting(&["ORG002", "ORG005", "ORG001"]);
-        assert_eq!(options.selected_unfixable_rule_ids(), vec!["ORG001", "ORG005"]);
+        assert_eq!(
+            options.selected_unfixable_rule_ids(),
+            vec!["ORG001", "ORG005"]
+        );
     }
 
     #[test]
@@ -331,7 +366,11 @@ mod tests {
         let violations = check_file(&file_path, &options).unwrap().violations;
 
         let expected = vec![
-            Violation::new("ORG011", 1, "Level-2 heading has no parent (expected a level-1 heading above)"),
+            Violation::new(
+                "ORG011",
+                1,
+                "Level-2 heading has no parent (expected a level-1 heading above)",
+            ),
             Violation::new("ORG002", 3, "Trailing whitespace"),
             Violation::new("ORG001", 5, "Heading jumped from level 2 to level 4"),
         ];
@@ -344,13 +383,23 @@ mod tests {
         let file_path = dir.path().join("notes.org");
         fs::write(&file_path, "* H\n\n12345678901\n").unwrap();
         let options = LintOptions {
-            settings: RuleSettings { max_line_length: 10, ..RuleSettings::default() },
+            settings: RuleSettings {
+                max_line_length: 10,
+                ..RuleSettings::default()
+            },
             ..options_selecting(&["ORG005"])
         };
 
         let violations = check_file(&file_path, &options).unwrap().violations;
 
-        assert_eq!(violations, vec![Violation::new("ORG005", 3, "Line is 11 characters (max 10)")]);
+        assert_eq!(
+            violations,
+            vec![Violation::new(
+                "ORG005",
+                3,
+                "Line is 11 characters (max 10)"
+            )]
+        );
     }
 
     fn fix_content(content: &str, selected: &[&str]) -> (usize, String) {
@@ -373,9 +422,15 @@ mod tests {
         fs::write(&file_path, content).unwrap();
 
         let noqa_count = add_noqa_to_file(&file_path, &options_selecting(selected)).unwrap();
-        let remaining = check_file(&file_path, &LintOptions::default()).unwrap().violations;
+        let remaining = check_file(&file_path, &LintOptions::default())
+            .unwrap()
+            .violations;
 
-        (noqa_count, fs::read_to_string(&file_path).unwrap(), remaining)
+        (
+            noqa_count,
+            fs::read_to_string(&file_path).unwrap(),
+            remaining,
+        )
     }
 
     #[test]
@@ -393,7 +448,8 @@ mod tests {
 
         let result = add_noqa_then_check(&content, &["ORG005"]);
 
-        let expected_content = format!("* H\n\n- item\n  # noqa-next-line: ORG005\n  {long_text}\n");
+        let expected_content =
+            format!("* H\n\n- item\n  # noqa-next-line: ORG005\n  {long_text}\n");
         assert_eq!(result, (1, expected_content, vec![]));
     }
 
@@ -412,7 +468,8 @@ mod tests {
 
         let result = add_noqa_then_check(&content, &["ORG005"]);
 
-        let expected_content = format!("* H\n\n# noqa-next-line: ORG005\n#+BEGIN_SRC sh\n{long_code}\n#+END_SRC\n");
+        let expected_content =
+            format!("* H\n\n# noqa-next-line: ORG005\n#+BEGIN_SRC sh\n{long_code}\n#+END_SRC\n");
         assert_eq!(result, (1, expected_content, vec![]));
     }
 
@@ -453,7 +510,10 @@ mod tests {
 
         let result = fix_content(content, &["ORG004"]);
 
-        assert_eq!(result, (2, "* H\n\n# noqa: ORG004\ntext\n\n\n\nfoo\n".to_string()));
+        assert_eq!(
+            result,
+            (2, "* H\n\n# noqa: ORG004\ntext\n\n\n\nfoo\n".to_string())
+        );
     }
 
     #[test]
@@ -471,7 +531,10 @@ mod tests {
 
         let result = fix_content(content, &["ORG003"]);
 
-        assert_eq!(result, (1, "* H\n\nkeep\t # noqa: ORG003\nfix     me\n".to_string()));
+        assert_eq!(
+            result,
+            (1, "* H\n\nkeep\t # noqa: ORG003\nfix     me\n".to_string())
+        );
     }
 
     #[test]

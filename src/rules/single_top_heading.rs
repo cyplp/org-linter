@@ -1,12 +1,16 @@
+use super::{heading_levels, Rule};
 use crate::{document::Document, violation::Violation};
-use super::{Rule, heading_levels};
 
 /// ORG007 – There should be only one top-level heading per file.
 pub struct SingleTopHeading;
 
 impl Rule for SingleTopHeading {
-    fn id(&self) -> &str { "ORG007" }
-    fn description(&self) -> &str { "Only one top-level heading allowed per file" }
+    fn id(&self) -> &str {
+        "ORG007"
+    }
+    fn description(&self) -> &str {
+        "Only one top-level heading allowed per file"
+    }
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
         let top_headings: Vec<usize> = heading_levels(doc)
@@ -22,11 +26,13 @@ impl Rule for SingleTopHeading {
 
         top_headings[1..]
             .iter()
-            .map(|&line_no| Violation::new(
-                self.id(),
-                line_no,
-                "Multiple top-level headings in the same document",
-            ))
+            .map(|&line_no| {
+                Violation::new(
+                    self.id(),
+                    line_no,
+                    "Multiple top-level headings in the same document",
+                )
+            })
             .collect()
     }
 }
@@ -34,8 +40,8 @@ impl Rule for SingleTopHeading {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use crate::document::Document;
+    use std::path::PathBuf;
 
     fn doc(src: &str) -> Document {
         Document::from_content(PathBuf::from("test.org"), src.to_string())
@@ -50,7 +56,11 @@ mod tests {
     #[test]
     fn two_top_headings_flagged() {
         let document = doc("* First\n\n* Second\n");
-        let expected = vec![Violation::new("ORG007", 3, "Multiple top-level headings in the same document")];
+        let expected = vec![Violation::new(
+            "ORG007",
+            3,
+            "Multiple top-level headings in the same document",
+        )];
         assert_eq!(SingleTopHeading.check(&document), expected);
     }
 

@@ -1,12 +1,16 @@
+use super::{Fixable, Rule};
 use crate::{document::Document, noqa::NoqaMap, violation::Violation};
-use super::{Rule, Fixable};
 
 /// ORG002 – No trailing whitespace.
 pub struct TrailingSpaces;
 
 impl Rule for TrailingSpaces {
-    fn id(&self) -> &str { "ORG002" }
-    fn description(&self) -> &str { "No trailing spaces" }
+    fn id(&self) -> &str {
+        "ORG002"
+    }
+    fn description(&self) -> &str {
+        "No trailing spaces"
+    }
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
         let line_kinds = doc.line_kinds();
@@ -29,7 +33,8 @@ impl Fixable for TrailingSpaces {
         let line_kinds = doc.line_kinds();
         let mut count = 0;
         for (line_idx, line) in doc.lines.iter_mut().enumerate() {
-            if line_kinds[line_idx].is_verbatim() || noqa.is_disabled(self.id(), Some(line_idx + 1)) {
+            if line_kinds[line_idx].is_verbatim() || noqa.is_disabled(self.id(), Some(line_idx + 1))
+            {
                 continue;
             }
             let trimmed = line.trim_end().to_string();
@@ -45,8 +50,8 @@ impl Fixable for TrailingSpaces {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use crate::document::Document;
+    use std::path::PathBuf;
 
     fn doc(src: &str) -> Document {
         Document::from_content(PathBuf::from("test.org"), src.to_string())
@@ -69,7 +74,10 @@ mod tests {
     fn fix_removes_trailing_spaces() {
         let mut document = doc("hello   \nworld  \n");
         let count = TrailingSpaces.fix(&mut document, &NoqaMap::default());
-        assert_eq!((count, document.lines), (2, vec!["hello".to_string(), "world".to_string()]));
+        assert_eq!(
+            (count, document.lines),
+            (2, vec!["hello".to_string(), "world".to_string()])
+        );
     }
 
     #[test]

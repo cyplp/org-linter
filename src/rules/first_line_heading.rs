@@ -1,5 +1,5 @@
-use crate::{document::Document, line_kind::LineKind, violation::Violation};
 use super::Rule;
+use crate::{document::Document, line_kind::LineKind, violation::Violation};
 
 /// ORG008 – The first content line should be a heading or #+TITLE.
 ///
@@ -8,7 +8,10 @@ use super::Rule;
 pub struct FirstLineHeading;
 
 fn is_content(kind: LineKind) -> bool {
-    !matches!(kind, LineKind::Blank | LineKind::Comment | LineKind::NoqaDirective)
+    !matches!(
+        kind,
+        LineKind::Blank | LineKind::Comment | LineKind::NoqaDirective
+    )
 }
 
 /// A `#+` line is accepted too: a file commonly starts with `#+TITLE` and
@@ -21,13 +24,19 @@ fn is_valid_first_content(kind: LineKind) -> bool {
 }
 
 impl Rule for FirstLineHeading {
-    fn id(&self) -> &str { "ORG008" }
-    fn description(&self) -> &str { "First content line should be a heading or #+TITLE directive" }
+    fn id(&self) -> &str {
+        "ORG008"
+    }
+    fn description(&self) -> &str {
+        "First content line should be a heading or #+TITLE directive"
+    }
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
         let line_kinds = doc.line_kinds();
         let first_content = line_kinds.iter().position(|kind| is_content(*kind));
-        let Some(line_idx) = first_content else { return vec![] };
+        let Some(line_idx) = first_content else {
+            return vec![];
+        };
 
         if is_valid_first_content(line_kinds[line_idx]) {
             return vec![];
@@ -44,8 +53,8 @@ impl Rule for FirstLineHeading {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use crate::document::Document;
+    use std::path::PathBuf;
 
     fn doc(src: &str) -> Document {
         Document::from_content(PathBuf::from("test.org"), src.to_string())

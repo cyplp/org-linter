@@ -17,7 +17,10 @@ pub struct HttpTitleResolver {
 
 impl HttpTitleResolver {
     pub fn new(timeout: Duration) -> Self {
-        Self { timeout, client: OnceLock::new() }
+        Self {
+            timeout,
+            client: OnceLock::new(),
+        }
     }
 }
 
@@ -68,7 +71,11 @@ fn extract_title(html: &str) -> Option<String> {
     let content_start = lower[tag_start..].find('>')? + tag_start + 1;
     let content_end = lower[content_start..].find("</title>")? + content_start;
     let title = decode_entities(html[content_start..content_end].trim());
-    if title.is_empty() { None } else { Some(title) }
+    if title.is_empty() {
+        None
+    } else {
+        Some(title)
+    }
 }
 
 #[cfg(test)]

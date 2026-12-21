@@ -70,18 +70,32 @@ pub struct BareUrlConfig {
 
 #[derive(Debug)]
 pub enum ConfigError {
-    Read { path: PathBuf, source: std::io::Error },
-    Parse { path: PathBuf, source: toml::de::Error },
+    Read {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    Parse {
+        path: PathBuf,
+        source: toml::de::Error,
+    },
 }
 
 impl fmt::Display for ConfigError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ConfigError::Read { path, source } => {
-                write!(formatter, "{}: cannot read configuration: {source}", path.display())
+                write!(
+                    formatter,
+                    "{}: cannot read configuration: {source}",
+                    path.display()
+                )
             }
             ConfigError::Parse { path, source } => {
-                write!(formatter, "{}: invalid configuration: {source}", path.display())
+                write!(
+                    formatter,
+                    "{}: invalid configuration: {source}",
+                    path.display()
+                )
             }
         }
     }
@@ -106,8 +120,14 @@ impl Config {
     pub fn apply_to(&self, settings: RuleSettings) -> RuleSettings {
         RuleSettings {
             tab_width: self.hard_tabs.tab_width.unwrap_or(settings.tab_width),
-            max_blank_lines: self.blank_lines.max_blank_lines.unwrap_or(settings.max_blank_lines),
-            max_line_length: self.line_length.max_line_length.unwrap_or(settings.max_line_length),
+            max_blank_lines: self
+                .blank_lines
+                .max_blank_lines
+                .unwrap_or(settings.max_blank_lines),
+            max_line_length: self
+                .line_length
+                .max_line_length
+                .unwrap_or(settings.max_line_length),
             title_timeout: self
                 .bare_url
                 .timeout_secs
@@ -152,9 +172,15 @@ mod tests {
         let expected = Config {
             ignore: vec!["ORG007".to_string()],
             hard_tabs: HardTabsConfig { tab_width: Some(4) },
-            blank_lines: BlankLinesConfig { max_blank_lines: Some(2) },
-            line_length: LineLengthConfig { max_line_length: Some(100) },
-            bare_url: BareUrlConfig { timeout_secs: Some(5) },
+            blank_lines: BlankLinesConfig {
+                max_blank_lines: Some(2),
+            },
+            line_length: LineLengthConfig {
+                max_line_length: Some(100),
+            },
+            bare_url: BareUrlConfig {
+                timeout_secs: Some(5),
+            },
         };
         assert_eq!(Config::load(&path).unwrap(), expected);
     }
@@ -170,7 +196,10 @@ mod tests {
     fn unknown_key_is_rejected() {
         let dir = TempDir::new().unwrap();
         let path = write_config(dir.path(), "[ORG005]\nmax_len = 100\n");
-        assert!(matches!(Config::load(&path), Err(ConfigError::Parse { .. })));
+        assert!(matches!(
+            Config::load(&path),
+            Err(ConfigError::Parse { .. })
+        ));
     }
 
     #[test]
@@ -183,11 +212,16 @@ mod tests {
     #[test]
     fn apply_overrides_only_what_is_set() {
         let config = Config {
-            line_length: LineLengthConfig { max_line_length: Some(80) },
+            line_length: LineLengthConfig {
+                max_line_length: Some(80),
+            },
             ..Config::default()
         };
 
-        let expected = RuleSettings { max_line_length: 80, ..RuleSettings::default() };
+        let expected = RuleSettings {
+            max_line_length: 80,
+            ..RuleSettings::default()
+        };
         assert_eq!(config.apply_to(RuleSettings::default()), expected);
     }
 

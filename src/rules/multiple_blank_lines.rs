@@ -1,5 +1,5 @@
+use super::{Fixable, Rule};
 use crate::{document::Document, line_kind::LineKind, noqa::NoqaMap, violation::Violation};
-use super::{Rule, Fixable};
 
 /// ORG004 – No more than `max` consecutive blank lines.
 pub struct MultipleBlankLines {
@@ -7,12 +7,18 @@ pub struct MultipleBlankLines {
 }
 
 impl Default for MultipleBlankLines {
-    fn default() -> Self { Self { max: 1 } }
+    fn default() -> Self {
+        Self { max: 1 }
+    }
 }
 
 impl Rule for MultipleBlankLines {
-    fn id(&self) -> &str { "ORG004" }
-    fn description(&self) -> &str { "No multiple consecutive blank lines" }
+    fn id(&self) -> &str {
+        "ORG004"
+    }
+    fn description(&self) -> &str {
+        "No multiple consecutive blank lines"
+    }
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
         let line_kinds = doc.line_kinds();
@@ -71,8 +77,8 @@ impl Fixable for MultipleBlankLines {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use crate::document::Document;
+    use std::path::PathBuf;
 
     fn doc(src: &str) -> Document {
         Document::from_content(PathBuf::from("test.org"), src.to_string())
@@ -87,7 +93,11 @@ mod tests {
     #[test]
     fn double_blank_detected() {
         let document = doc("a\n\n\nb\n");
-        let expected = vec![Violation::new("ORG004", 3, "More than 1 consecutive blank line(s)")];
+        let expected = vec![Violation::new(
+            "ORG004",
+            3,
+            "More than 1 consecutive blank line(s)",
+        )];
         assert_eq!(MultipleBlankLines::default().check(&document), expected);
     }
 
@@ -104,7 +114,10 @@ mod tests {
         let mut document = doc(content);
 
         assert_eq!(MultipleBlankLines::default().check(&document), vec![]);
-        assert_eq!(MultipleBlankLines::default().fix(&mut document, &NoqaMap::default()), 0);
+        assert_eq!(
+            MultipleBlankLines::default().fix(&mut document, &NoqaMap::default()),
+            0
+        );
         assert_eq!(document.content(), content);
     }
 

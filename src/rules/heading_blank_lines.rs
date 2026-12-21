@@ -1,5 +1,5 @@
-use crate::{document::Document, line_kind::LineKind, violation::Violation};
 use super::Rule;
+use crate::{document::Document, line_kind::LineKind, violation::Violation};
 
 /// ORG006 – Headings must be preceded and followed by a blank line
 /// (except at the very start/end of the file).
@@ -33,7 +33,9 @@ fn first_line_after_metadata(line_kinds: &[LineKind], heading_idx: usize) -> usi
 /// `# noqa-next-line:` directive: the directive belongs to the heading below
 /// it, so the blank line is expected above the directive.
 fn previous_line_ignoring_directives(line_kinds: &[LineKind], line_idx: usize) -> Option<usize> {
-    (0..line_idx).rev().find(|&idx| line_kinds[idx] != LineKind::NoqaDirective)
+    (0..line_idx)
+        .rev()
+        .find(|&idx| line_kinds[idx] != LineKind::NoqaDirective)
 }
 
 /// Index of the first line from `line_idx` that is not a
@@ -51,8 +53,12 @@ fn is_separator(kind: LineKind) -> bool {
 }
 
 impl Rule for HeadingBlankLines {
-    fn id(&self) -> &str { "ORG006" }
-    fn description(&self) -> &str { "Headings should be surrounded by blank lines" }
+    fn id(&self) -> &str {
+        "ORG006"
+    }
+    fn description(&self) -> &str {
+        "Headings should be surrounded by blank lines"
+    }
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
         let mut violations = Vec::new();
@@ -93,8 +99,8 @@ impl Rule for HeadingBlankLines {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use crate::document::Document;
+    use std::path::PathBuf;
 
     fn doc(src: &str) -> Document {
         Document::from_content(PathBuf::from("test.org"), src.to_string())
@@ -115,14 +121,22 @@ mod tests {
     #[test]
     fn missing_blank_after_heading() {
         let document = doc("* Title\ntext here\n");
-        let expected = vec![Violation::new("ORG006", 1, "Heading should be followed by a blank line")];
+        let expected = vec![Violation::new(
+            "ORG006",
+            1,
+            "Heading should be followed by a blank line",
+        )];
         assert_eq!(HeadingBlankLines.check(&document), expected);
     }
 
     #[test]
     fn missing_blank_before_heading() {
         let document = doc("text\n** Sub\n");
-        let expected = vec![Violation::new("ORG006", 2, "Heading should be preceded by a blank line")];
+        let expected = vec![Violation::new(
+            "ORG006",
+            2,
+            "Heading should be preceded by a blank line",
+        )];
         assert_eq!(HeadingBlankLines.check(&document), expected);
     }
 

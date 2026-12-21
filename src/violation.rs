@@ -7,10 +7,18 @@ pub struct Violation {
 
 impl Violation {
     pub fn new(rule: &str, line: usize, message: impl Into<String>) -> Self {
-        Self { rule: rule.to_string(), line: Some(line), message: message.into() }
+        Self {
+            rule: rule.to_string(),
+            line: Some(line),
+            message: message.into(),
+        }
     }
 
     pub fn file_level(rule: &str, message: impl Into<String>) -> Self {
-        Self { rule: rule.to_string(), line: None, message: message.into() }
+        Self {
+            rule: rule.to_string(),
+            line: None,
+            message: message.into(),
+        }
     }
 }

@@ -1,5 +1,5 @@
+use super::{Fixable, Rule};
 use crate::{document::Document, noqa::NoqaMap, violation::Violation};
-use super::{Rule, Fixable};
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -19,7 +19,9 @@ const MARKUP_PRE_CHARS: [char; 5] = ['-', '(', '\'', '"', '{'];
 
 /// Characters allowed right after a closing emphasis marker (end of line and
 /// whitespace aside).
-const MARKUP_POST_CHARS: [char; 13] = ['-', '.', ',', ':', '!', '?', ';', '\'', '"', ')', '}', '\\', '['];
+const MARKUP_POST_CHARS: [char; 13] = [
+    '-', '.', ',', ':', '!', '?', ';', '\'', '"', ')', '}', '\\', '[',
+];
 
 fn starts_with_url(text: &str) -> bool {
     URL_SCHEMES.iter().any(|scheme| text.starts_with(scheme))
@@ -27,7 +29,9 @@ fn starts_with_url(text: &str) -> bool {
 
 fn url_length(text: &str) -> usize {
     let raw_end = text
-        .find(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | '>' | '<' | ')' | ',' | ']'))
+        .find(|ch: char| {
+            ch.is_whitespace() || matches!(ch, '"' | '\'' | '>' | '<' | ')' | ',' | ']')
+        })
         .unwrap_or(text.len());
     text[..raw_end].trim_end_matches(TRAILING_PUNCTUATION).len()
 }
@@ -36,7 +40,9 @@ fn bracket_link_end(line: &str, pos: usize) -> Option<usize> {
     if !line[pos..].starts_with("[[") {
         return None;
     }
-    line[pos + 2..].find("]]").map(|offset| pos + 2 + offset + 2)
+    line[pos + 2..]
+        .find("]]")
+        .map(|offset| pos + 2 + offset + 2)
 }
 
 /// `<https://...>` is Org's angle link syntax: already a link.
@@ -51,7 +57,8 @@ fn angle_link_end(line: &str, pos: usize) -> Option<usize> {
 fn is_markup_opening(line: &str, pos: usize) -> bool {
     let previous = line[..pos].chars().next_back();
     let next = line[pos..].chars().nth(1);
-    let is_valid_previous = previous.is_none_or(|ch| ch.is_whitespace() || MARKUP_PRE_CHARS.contains(&ch));
+    let is_valid_previous =
+        previous.is_none_or(|ch| ch.is_whitespace() || MARKUP_PRE_CHARS.contains(&ch));
     let is_valid_next = next.is_some_and(|ch| !ch.is_whitespace());
     is_valid_previous && is_valid_next
 }
@@ -105,8 +112,14 @@ fn bare_url_ranges(line: &str) -> Vec<Range<usize>> {
 }
 
 fn domain_from_url(url: &str) -> String {
-    let without_scheme = url.trim_start_matches("https://").trim_start_matches("http://");
-    without_scheme.split(['/', '?', '#']).next().unwrap_or(without_scheme).to_string()
+    let without_scheme = url
+        .trim_start_matches("https://")
+        .trim_start_matches("http://");
+    without_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or(without_scheme)
+        .to_string()
 }
 
 /// Make a page title usable as an Org link description.
@@ -177,19 +190,34 @@ impl Default for BareUrl {
 }
 
 impl Rule for BareUrl {
-    fn id(&self) -> &str { "ORG013" }
-    fn description(&self) -> &str { "HTTP/HTTPS URLs must be wrapped in org-mode markup links" }
+    fn id(&self) -> &str {
+        "ORG013"
+    }
+    fn description(&self) -> &str {
+        "HTTP/HTTPS URLs must be wrapped in org-mode markup links"
+    }
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
         let line_kinds = doc.line_kinds();
-        doc.lines.iter().enumerate().flat_map(|(line_idx, line)| {
-            if line_kinds[line_idx].is_verbatim() {
-                return vec![];
-            }
-            bare_url_ranges(line).into_iter().map(move |range| {
-                Violation::new(self.id(), line_idx + 1, format!("Bare URL: {}", &line[range]))
-            }).collect::<Vec<_>>()
-        }).collect()
+        doc.lines
+            .iter()
+            .enumerate()
+            .flat_map(|(line_idx, line)| {
+                if line_kinds[line_idx].is_verbatim() {
+                    return vec![];
+                }
+                bare_url_ranges(line)
+                    .into_iter()
+                    .map(move |range| {
+                        Violation::new(
+                            self.id(),
+                            line_idx + 1,
+                            format!("Bare URL: {}", &line[range]),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
     }
 
     fn as_fixable(&self) -> Option<&dyn Fixable> {
@@ -205,9 +233,15 @@ impl Fixable for BareUrl {
         let line_kinds = doc.line_kinds();
 
         for (line_idx, line) in doc.lines.iter_mut().enumerate() {
-            if line_kinds[line_idx].is_verbatim() { continue; }
-            if noqa.is_disabled(self.id(), Some(line_idx + 1)) { continue; }
-            if bare_url_ranges(line).is_empty() { continue; }
+            if line_kinds[line_idx].is_verbatim() {
+                continue;
+            }
+            if noqa.is_disabled(self.id(), Some(line_idx + 1)) {
+                continue;
+            }
+            if bare_url_ranges(line).is_empty() {
+                continue;
+            }
             let fixed = self.link_bare_urls(line, &mut cache);
             if fixed != *line {
                 *line = fixed;
@@ -221,8 +255,8 @@ impl Fixable for BareUrl {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use crate::document::Document;
+    use std::path::PathBuf;
 
     fn doc(src: &str) -> Document {
         Document::from_content(PathBuf::from("test.org"), src.to_string())
@@ -252,13 +286,19 @@ mod tests {
     #[test]
     fn bare_http_detected() {
         let document = doc("Visit http://example.com today.\n");
-        assert_eq!(BareUrl::default().check(&document), vec![Violation::new("ORG013", 1, "Bare URL: http://example.com")]);
+        assert_eq!(
+            BareUrl::default().check(&document),
+            vec![Violation::new("ORG013", 1, "Bare URL: http://example.com")]
+        );
     }
 
     #[test]
     fn bare_https_detected() {
         let document = doc("See https://example.com for more.\n");
-        assert_eq!(BareUrl::default().check(&document), vec![Violation::new("ORG013", 1, "Bare URL: https://example.com")]);
+        assert_eq!(
+            BareUrl::default().check(&document),
+            vec![Violation::new("ORG013", 1, "Bare URL: https://example.com")]
+        );
     }
 
     #[test]
@@ -285,14 +325,23 @@ mod tests {
 
     #[test]
     fn domain_from_url_strips_scheme_and_path() {
-        assert_eq!(domain_from_url("https://www.example.com/path/to/page"), "www.example.com");
+        assert_eq!(
+            domain_from_url("https://www.example.com/path/to/page"),
+            "www.example.com"
+        );
         assert_eq!(domain_from_url("http://example.com"), "example.com");
     }
 
     #[test]
     fn domain_from_url_with_query_and_fragment() {
-        assert_eq!(domain_from_url("https://example.com?foo=bar"), "example.com");
-        assert_eq!(domain_from_url("https://example.com#section"), "example.com");
+        assert_eq!(
+            domain_from_url("https://example.com?foo=bar"),
+            "example.com"
+        );
+        assert_eq!(
+            domain_from_url("https://example.com#section"),
+            "example.com"
+        );
     }
 
     #[test]
@@ -310,7 +359,10 @@ mod tests {
     #[test]
     fn url_outside_code_block_detected() {
         let document = doc("https://example.com\n#+BEGIN_SRC rust\n#+END_SRC\n");
-        assert_eq!(BareUrl::default().check(&document), vec![Violation::new("ORG013", 1, "Bare URL: https://example.com")]);
+        assert_eq!(
+            BareUrl::default().check(&document),
+            vec![Violation::new("ORG013", 1, "Bare URL: https://example.com")]
+        );
     }
 
     fn bare_urls(src: &str) -> Vec<Violation> {
@@ -329,27 +381,42 @@ mod tests {
             bare_url_violation("https://c.org"),
             bare_url_violation("https://d.org"),
         ];
-        assert_eq!(bare_urls("See https://a.org. Or https://b.org/page, https://c.org! https://d.org?\n"), expected);
+        assert_eq!(
+            bare_urls("See https://a.org. Or https://b.org/page, https://c.org! https://d.org?\n"),
+            expected
+        );
     }
 
     #[test]
     fn query_ending_with_equal_sign_is_kept() {
-        assert_eq!(bare_urls("https://x.org/?q=\n"), vec![bare_url_violation("https://x.org/?q=")]);
+        assert_eq!(
+            bare_urls("https://x.org/?q=\n"),
+            vec![bare_url_violation("https://x.org/?q=")]
+        );
     }
 
     #[test]
     fn urls_in_verbatim_and_code_are_ignored() {
-        assert_eq!(bare_urls("Use =https://c.com= or ~https://d.com~.\n"), vec![]);
+        assert_eq!(
+            bare_urls("Use =https://c.com= or ~https://d.com~.\n"),
+            vec![]
+        );
     }
 
     #[test]
     fn equal_sign_inside_word_is_not_verbatim() {
-        assert_eq!(bare_urls("url=https://e.com\n"), vec![bare_url_violation("https://e.com")]);
+        assert_eq!(
+            bare_urls("url=https://e.com\n"),
+            vec![bare_url_violation("https://e.com")]
+        );
     }
 
     #[test]
     fn unclosed_verbatim_marker_does_not_hide_url() {
-        assert_eq!(bare_urls("=https://f.com and more\n"), vec![bare_url_violation("https://f.com")]);
+        assert_eq!(
+            bare_urls("=https://f.com and more\n"),
+            vec![bare_url_violation("https://f.com")]
+        );
     }
 
     #[test]
@@ -362,20 +429,29 @@ mod tests {
         let content = "See <https://d.com> and =https://c.com=.\n";
         let mut document = doc(content);
 
-        assert_eq!(BareUrl::default().fix(&mut document, &NoqaMap::default()), 0);
+        assert_eq!(
+            BareUrl::default().fix(&mut document, &NoqaMap::default()),
+            0
+        );
         assert_eq!(document.content(), content);
     }
 
     #[test]
     fn fix_uses_resolved_title() {
         let lines = fixed_with_title("See https://example.com/a for info.\n", Some("Example"));
-        assert_eq!(lines, vec!["See [[https://example.com/a][Example]] for info."]);
+        assert_eq!(
+            lines,
+            vec!["See [[https://example.com/a][Example]] for info."]
+        );
     }
 
     #[test]
     fn fix_falls_back_to_domain_without_title() {
         let lines = fixed_with_title("See https://example.com/a for info.\n", None);
-        assert_eq!(lines, vec!["See [[https://example.com/a][example.com]] for info."]);
+        assert_eq!(
+            lines,
+            vec!["See [[https://example.com/a][example.com]] for info."]
+        );
     }
 
     #[test]

@@ -1,5 +1,5 @@
+use super::{Fixable, Rule};
 use crate::{document::Document, line_kind::LineKind, noqa::NoqaMap, violation::Violation};
-use super::{Rule, Fixable};
 use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
 
@@ -8,8 +8,12 @@ fn is_table_row(line: &str) -> bool {
 }
 
 fn is_separator_row(line: &str) -> bool {
-    if !is_table_row(line) { return false; }
-    line.trim_start().chars().all(|ch| matches!(ch, '|' | '-' | '+' | ' '))
+    if !is_table_row(line) {
+        return false;
+    }
+    line.trim_start()
+        .chars()
+        .all(|ch| matches!(ch, '|' | '-' | '+' | ' '))
 }
 
 fn leading_whitespace(line: &str) -> &str {
@@ -29,7 +33,10 @@ fn parse_cells(line: &str) -> Vec<String> {
     let trimmed_row = line.trim_start();
     let without_prefix = trimmed_row.strip_prefix('|').unwrap_or(trimmed_row);
     let inner = without_prefix.strip_suffix('|').unwrap_or(without_prefix);
-    inner.split('|').map(|cell_text| cell_text.to_string()).collect()
+    inner
+        .split('|')
+        .map(|cell_text| cell_text.to_string())
+        .collect()
 }
 
 fn collect_table_blocks(doc: &Document) -> Vec<Range<usize>> {
@@ -42,7 +49,9 @@ fn collect_table_blocks(doc: &Document) -> Vec<Range<usize>> {
     while idx < lines.len() {
         if is_org_table_row(idx) {
             let start = idx;
-            while idx < lines.len() && is_org_table_row(idx) { idx += 1; }
+            while idx < lines.len() && is_org_table_row(idx) {
+                idx += 1;
+            }
             blocks.push(start..idx);
         } else {
             idx += 1;
@@ -54,13 +63,19 @@ fn collect_table_blocks(doc: &Document) -> Vec<Range<usize>> {
 fn compute_col_widths(lines: &[String], block: &Range<usize>) -> Vec<usize> {
     let mut widths: Vec<usize> = Vec::new();
     for line in &lines[block.start..block.end] {
-        if is_separator_row(line) { continue; }
+        if is_separator_row(line) {
+            continue;
+        }
         for (col, cell) in parse_cells(line).iter().enumerate() {
             // Columns are measured in display width, like Emacs does when it aligns
             // a table: byte length miscounts accents, char count miscounts CJK.
             let content_width = cell.trim().width();
-            if col >= widths.len() { widths.resize(col + 1, 0); }
-            if content_width > widths[col] { widths[col] = content_width; }
+            if col >= widths.len() {
+                widths.resize(col + 1, 0);
+            }
+            if content_width > widths[col] {
+                widths[col] = content_width;
+            }
         }
     }
     widths
@@ -69,7 +84,10 @@ fn compute_col_widths(lines: &[String], block: &Range<usize>) -> Vec<usize> {
 fn format_data_row(cells: &[String], widths: &[usize]) -> String {
     let mut out = String::from("|");
     for (col, &col_width) in widths.iter().enumerate() {
-        let content = cells.get(col).map(|raw_cell| raw_cell.trim().to_string()).unwrap_or_default();
+        let content = cells
+            .get(col)
+            .map(|raw_cell| raw_cell.trim().to_string())
+            .unwrap_or_default();
         // `format!` pads by char count, which is not the display width.
         let padding = " ".repeat(col_width.saturating_sub(content.width()));
         out.push_str(&format!(" {content}{padding} |"));
@@ -81,7 +99,9 @@ fn format_separator_row(widths: &[usize]) -> String {
     let mut out = String::from("|");
     for (col_idx, &col_width) in widths.iter().enumerate() {
         out.push_str(&"-".repeat(col_width + 2));
-        if col_idx + 1 < widths.len() { out.push('+'); }
+        if col_idx + 1 < widths.len() {
+            out.push('+');
+        }
     }
     out.push('|');
     out
@@ -90,40 +110,67 @@ fn format_separator_row(widths: &[usize]) -> String {
 pub struct TableFormat;
 
 impl Rule for TableFormat {
-    fn id(&self) -> &str { "ORG012" }
-    fn description(&self) -> &str { "Table columns must have uniform width with at least one space of padding" }
+    fn id(&self) -> &str {
+        "ORG012"
+    }
+    fn description(&self) -> &str {
+        "Table columns must have uniform width with at least one space of padding"
+    }
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
         let mut violations = Vec::new();
         for block in collect_table_blocks(doc) {
             let widths = compute_col_widths(&doc.lines, &block);
-            if widths.is_empty() { continue; }
+            if widths.is_empty() {
+                continue;
+            }
             let indent = table_indent(&doc.lines, &block);
             for line_idx in block {
                 let line = &doc.lines[line_idx];
                 let line_no = line_idx + 1;
                 if leading_whitespace(line) != indent {
-                    violations.push(Violation::new(self.id(), line_no,
-                        "Row indentation differs from the first row of the table"));
+                    violations.push(Violation::new(
+                        self.id(),
+                        line_no,
+                        "Row indentation differs from the first row of the table",
+                    ));
                 }
                 if is_separator_row(line) {
                     if line.trim_start() != format_separator_row(&widths) {
-                        violations.push(Violation::new(self.id(), line_no,
-                            "Separator row is not in canonical form"));
+                        violations.push(Violation::new(
+                            self.id(),
+                            line_no,
+                            "Separator row is not in canonical form",
+                        ));
                     }
                 } else {
                     let cells = parse_cells(line);
                     for (col, &col_width) in widths.iter().enumerate() {
-                        let cell = cells.get(col).map(|raw_cell| raw_cell.as_str()).unwrap_or("");
-                        if !cell.trim().is_empty() && (!cell.starts_with(' ') || !cell.ends_with(' ')) {
-                            violations.push(Violation::new(self.id(), line_no,
-                                format!("Column {} cell missing surrounding spaces", col + 1)));
+                        let cell = cells
+                            .get(col)
+                            .map(|raw_cell| raw_cell.as_str())
+                            .unwrap_or("");
+                        if !cell.trim().is_empty()
+                            && (!cell.starts_with(' ') || !cell.ends_with(' '))
+                        {
+                            violations.push(Violation::new(
+                                self.id(),
+                                line_no,
+                                format!("Column {} cell missing surrounding spaces", col + 1),
+                            ));
                             break;
                         }
                         if cell.width() != col_width + 2 {
-                            violations.push(Violation::new(self.id(), line_no,
-                                format!("Column {} cell width {} != expected {}",
-                                    col + 1, cell.width(), col_width + 2)));
+                            violations.push(Violation::new(
+                                self.id(),
+                                line_no,
+                                format!(
+                                    "Column {} cell width {} != expected {}",
+                                    col + 1,
+                                    cell.width(),
+                                    col_width + 2
+                                ),
+                            ));
                             break;
                         }
                     }
@@ -144,7 +191,9 @@ impl Fixable for TableFormat {
         let mut count = 0;
         for block in blocks {
             let widths = compute_col_widths(&doc.lines, &block);
-            if widths.is_empty() { continue; }
+            if widths.is_empty() {
+                continue;
+            }
             let indent = table_indent(&doc.lines, &block).to_string();
             for line_idx in block {
                 if noqa.is_disabled(self.id(), Some(line_idx + 1)) {
@@ -170,8 +219,8 @@ impl Fixable for TableFormat {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use crate::document::Document;
+    use std::path::PathBuf;
 
     fn doc(src: &str) -> Document {
         Document::from_content(PathBuf::from("test.org"), src.to_string())
@@ -188,19 +237,37 @@ mod tests {
     #[test]
     fn missing_left_space() {
         let document = doc("|foo | bar |\n");
-        assert_eq!(TableFormat.check(&document), vec![Violation::new("ORG012", 1, "Column 1 cell missing surrounding spaces")]);
+        assert_eq!(
+            TableFormat.check(&document),
+            vec![Violation::new(
+                "ORG012",
+                1,
+                "Column 1 cell missing surrounding spaces"
+            )]
+        );
     }
 
     #[test]
     fn missing_right_space() {
         let document = doc("| foo| bar |\n");
-        assert_eq!(TableFormat.check(&document), vec![Violation::new("ORG012", 1, "Column 1 cell missing surrounding spaces")]);
+        assert_eq!(
+            TableFormat.check(&document),
+            vec![Violation::new(
+                "ORG012",
+                1,
+                "Column 1 cell missing surrounding spaces"
+            )]
+        );
     }
 
     #[test]
     fn unequal_widths() {
         let document = doc("| foo |\n| a longer value |\n");
-        let expected = vec![Violation::new("ORG012", 1, "Column 1 cell width 5 != expected 16")];
+        let expected = vec![Violation::new(
+            "ORG012",
+            1,
+            "Column 1 cell width 5 != expected 16",
+        )];
         assert_eq!(TableFormat.check(&document), expected);
     }
 
@@ -208,21 +275,30 @@ mod tests {
     fn fix_normalizes_padding() {
         let mut document = doc("|foo|bar|\n");
         let count = TableFormat.fix(&mut document, &NoqaMap::default());
-        assert_eq!((count, document.lines), (1, vec!["| foo | bar |".to_string()]));
+        assert_eq!(
+            (count, document.lines),
+            (1, vec!["| foo | bar |".to_string()])
+        );
     }
 
     #[test]
     fn fix_normalizes_widths() {
         let mut document = doc("| Name | Value |\n| x | 123456 |\n");
         TableFormat.fix(&mut document, &NoqaMap::default());
-        assert_eq!(document.lines, vec!["| Name | Value  |", "| x    | 123456 |"]);
+        assert_eq!(
+            document.lines,
+            vec!["| Name | Value  |", "| x    | 123456 |"]
+        );
     }
 
     #[test]
     fn fix_normalizes_separator() {
         let mut document = doc("| foo | bar |\n|--+--|\n| baz | qux |\n");
         TableFormat.fix(&mut document, &NoqaMap::default());
-        assert_eq!(document.lines, vec!["| foo | bar |", "|-----+-----|", "| baz | qux |"]);
+        assert_eq!(
+            document.lines,
+            vec!["| foo | bar |", "|-----+-----|", "| baz | qux |"]
+        );
     }
 
     #[test]
@@ -250,7 +326,10 @@ mod tests {
     fn single_column_no_plus() {
         let mut document = doc("| only column |\n|---|\n| data |\n");
         TableFormat.fix(&mut document, &NoqaMap::default());
-        assert_eq!(document.lines, vec!["| only column |", "|-------------|", "| data        |"]);
+        assert_eq!(
+            document.lines,
+            vec!["| only column |", "|-------------|", "| data        |"]
+        );
     }
 
     #[test]
@@ -309,7 +388,10 @@ mod tests {
 
         TableFormat.fix(&mut document, &NoqaMap::default());
 
-        assert_eq!(document.lines, vec!["- item", "  | a  | b |", "  | cc | d |"]);
+        assert_eq!(
+            document.lines,
+            vec!["- item", "  | a  | b |", "  | cc | d |"]
+        );
         assert_eq!(TableFormat.check(&document), vec![]);
     }
 
@@ -319,7 +401,10 @@ mod tests {
 
         TableFormat.fix(&mut document, &NoqaMap::default());
 
-        assert_eq!(document.lines, vec!["  | a | b |", "  |---+---|", "  | c | d |"]);
+        assert_eq!(
+            document.lines,
+            vec!["  | a | b |", "  |---+---|", "  | c | d |"]
+        );
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use unicode_width::UnicodeWidthChar;
 
+use super::{Fixable, Rule};
 use crate::{document::Document, noqa::NoqaMap, violation::Violation};
-use super::{Rule, Fixable};
 
 /// Org mode forces `tab-width` to 8 in its buffers.
 pub const DEFAULT_TAB_WIDTH: usize = 8;
@@ -13,7 +13,9 @@ pub struct HardTabs {
 
 impl Default for HardTabs {
     fn default() -> Self {
-        Self { tab_width: DEFAULT_TAB_WIDTH }
+        Self {
+            tab_width: DEFAULT_TAB_WIDTH,
+        }
     }
 }
 
@@ -38,8 +40,12 @@ fn expand_tabs(line: &str, tab_width: usize) -> String {
 }
 
 impl Rule for HardTabs {
-    fn id(&self) -> &str { "ORG003" }
-    fn description(&self) -> &str { "No hard tab characters" }
+    fn id(&self) -> &str {
+        "ORG003"
+    }
+    fn description(&self) -> &str {
+        "No hard tab characters"
+    }
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
         let line_kinds = doc.line_kinds();
@@ -48,7 +54,9 @@ impl Rule for HardTabs {
             .enumerate()
             .filter(|(line_idx, _)| !line_kinds[*line_idx].is_verbatim())
             .filter(|(_, line)| line.contains('\t'))
-            .map(|(line_idx, _)| Violation::new(self.id(), line_idx + 1, "Hard tab character found"))
+            .map(|(line_idx, _)| {
+                Violation::new(self.id(), line_idx + 1, "Hard tab character found")
+            })
             .collect()
     }
 
@@ -62,7 +70,8 @@ impl Fixable for HardTabs {
         let line_kinds = doc.line_kinds();
         let mut count = 0;
         for (line_idx, line) in doc.lines.iter_mut().enumerate() {
-            let is_fixable = !line_kinds[line_idx].is_verbatim() && !noqa.is_disabled(self.id(), Some(line_idx + 1));
+            let is_fixable = !line_kinds[line_idx].is_verbatim()
+                && !noqa.is_disabled(self.id(), Some(line_idx + 1));
             if is_fixable && line.contains('\t') {
                 *line = expand_tabs(line, self.tab_width);
                 count += 1;
@@ -75,8 +84,8 @@ impl Fixable for HardTabs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use crate::document::Document;
+    use std::path::PathBuf;
 
     fn doc(src: &str) -> Document {
         Document::from_content(PathBuf::from("test.org"), src.to_string())
@@ -97,7 +106,10 @@ mod tests {
 
     #[test]
     fn fix_expands_to_next_tab_stop() {
-        assert_eq!(expanded("\tindented\na\tb\nabcdefgh\tc\n", 8), vec!["        indented", "a       b", "abcdefgh        c"]);
+        assert_eq!(
+            expanded("\tindented\na\tb\nabcdefgh\tc\n", 8),
+            vec!["        indented", "a       b", "abcdefgh        c"]
+        );
     }
 
     #[test]
@@ -121,7 +133,10 @@ mod tests {
         let mut document = doc(content);
 
         assert_eq!(HardTabs::default().check(&document), vec![]);
-        assert_eq!(HardTabs::default().fix(&mut document, &NoqaMap::default()), 0);
+        assert_eq!(
+            HardTabs::default().fix(&mut document, &NoqaMap::default()),
+            0
+        );
         assert_eq!(document.content(), content);
     }
 }

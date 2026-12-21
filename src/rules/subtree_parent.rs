@@ -1,5 +1,5 @@
+use super::{heading_levels, Rule};
 use crate::{document::Document, violation::Violation};
-use super::{Rule, heading_levels};
 
 /// ORG011 – A heading below level 1 must have a parent heading.
 ///
@@ -10,7 +10,9 @@ use super::{Rule, heading_levels};
 pub struct SubtreeParent;
 
 impl Rule for SubtreeParent {
-    fn id(&self) -> &str { "ORG011" }
+    fn id(&self) -> &str {
+        "ORG011"
+    }
     fn description(&self) -> &str {
         "Every heading below level 1 must have a parent heading"
     }
@@ -34,7 +36,8 @@ impl Rule for SubtreeParent {
                 ));
             }
 
-            lowest_level_seen = Some(lowest_level_seen.map_or(level, |lowest_level| lowest_level.min(level)));
+            lowest_level_seen =
+                Some(lowest_level_seen.map_or(level, |lowest_level| lowest_level.min(level)));
         }
 
         violations
@@ -44,18 +47,24 @@ impl Rule for SubtreeParent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use crate::document::Document;
+    use std::path::PathBuf;
 
     fn violations(src: &str) -> Vec<Violation> {
-        SubtreeParent.check(&Document::from_content(PathBuf::from("test.org"), src.to_string()))
+        SubtreeParent.check(&Document::from_content(
+            PathBuf::from("test.org"),
+            src.to_string(),
+        ))
     }
 
     fn orphan(line_no: usize, level: usize) -> Violation {
         Violation::new(
             "ORG011",
             line_no,
-            format!("Level-{level} heading has no parent (expected a level-{} heading above)", level - 1),
+            format!(
+                "Level-{level} heading has no parent (expected a level-{} heading above)",
+                level - 1
+            ),
         )
     }
 
@@ -71,7 +80,10 @@ mod tests {
 
     #[test]
     fn every_orphan_is_reported() {
-        assert_eq!(violations("** A\n*** B\n** C\n* D\n** E\n"), vec![orphan(1, 2), orphan(3, 2)]);
+        assert_eq!(
+            violations("** A\n*** B\n** C\n* D\n** E\n"),
+            vec![orphan(1, 2), orphan(3, 2)]
+        );
     }
 
     #[test]
@@ -96,6 +108,9 @@ mod tests {
 
     #[test]
     fn ignores_headings_in_src_block() {
-        assert_eq!(violations("* A\n#+BEGIN_SRC org\n*** deep\n#+END_SRC\n"), vec![]);
+        assert_eq!(
+            violations("* A\n#+BEGIN_SRC org\n*** deep\n#+END_SRC\n"),
+            vec![]
+        );
     }
 }

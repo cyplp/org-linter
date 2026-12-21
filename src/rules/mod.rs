@@ -32,33 +32,33 @@ pub trait Fixable: Rule {
     fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize;
 }
 
-mod heading_increment;
-mod trailing_spaces;
-mod hard_tabs;
-mod multiple_blank_lines;
-mod line_length;
-mod heading_blank_lines;
-mod single_top_heading;
-mod first_line_heading;
+mod bare_url;
 mod file_ends_newline;
+mod first_line_heading;
+mod hard_tabs;
 mod has_heading;
+mod heading_blank_lines;
+mod heading_increment;
+mod line_length;
+mod multiple_blank_lines;
+mod single_top_heading;
 mod subtree_parent;
 mod table_format;
-mod bare_url;
+mod trailing_spaces;
 
-pub use heading_increment::HeadingIncrement;
-pub use trailing_spaces::TrailingSpaces;
-pub use hard_tabs::HardTabs;
-pub use multiple_blank_lines::MultipleBlankLines;
-pub use line_length::LineLength;
-pub use heading_blank_lines::HeadingBlankLines;
-pub use single_top_heading::SingleTopHeading;
-pub use first_line_heading::FirstLineHeading;
+pub use bare_url::{BareUrl, TitleResolver};
 pub use file_ends_newline::FileEndsNewline;
+pub use first_line_heading::FirstLineHeading;
+pub use hard_tabs::HardTabs;
 pub use has_heading::HasHeading;
+pub use heading_blank_lines::HeadingBlankLines;
+pub use heading_increment::HeadingIncrement;
+pub use line_length::LineLength;
+pub use multiple_blank_lines::MultipleBlankLines;
+pub use single_top_heading::SingleTopHeading;
 pub use subtree_parent::SubtreeParent;
 pub use table_format::TableFormat;
-pub use bare_url::{BareUrl, TitleResolver};
+pub use trailing_spaces::TrailingSpaces;
 
 /// Choices that change how rules behave, set from the command line and the
 /// configuration file.
@@ -102,9 +102,15 @@ pub fn all_rules(settings: &RuleSettings) -> Vec<Box<dyn Rule>> {
     vec![
         Box::new(HeadingIncrement),
         Box::new(TrailingSpaces),
-        Box::new(HardTabs { tab_width: settings.tab_width }),
-        Box::new(MultipleBlankLines { max: settings.max_blank_lines }),
-        Box::new(LineLength { max_len: settings.max_line_length }),
+        Box::new(HardTabs {
+            tab_width: settings.tab_width,
+        }),
+        Box::new(MultipleBlankLines {
+            max: settings.max_blank_lines,
+        }),
+        Box::new(LineLength {
+            max_len: settings.max_line_length,
+        }),
         Box::new(HeadingBlankLines),
         Box::new(SingleTopHeading),
         Box::new(FirstLineHeading),
@@ -121,7 +127,10 @@ pub fn all_rules(settings: &RuleSettings) -> Vec<Box<dyn Rule>> {
 /// A `*` line inside a verbatim block (e.g. an Org snippet in a source
 /// block) is not a heading of the document.
 pub fn heading_levels(doc: &Document) -> Vec<Option<usize>> {
-    doc.line_kinds().into_iter().map(LineKind::heading_level).collect()
+    doc.line_kinds()
+        .into_iter()
+        .map(LineKind::heading_level)
+        .collect()
 }
 
 #[cfg(test)]
@@ -140,7 +149,10 @@ mod tests {
     ];
 
     fn offline_fixable_rules() -> Vec<Box<dyn Rule>> {
-        let settings = RuleSettings { is_offline: true, ..RuleSettings::default() };
+        let settings = RuleSettings {
+            is_offline: true,
+            ..RuleSettings::default()
+        };
         all_rules(&settings)
             .into_iter()
             .filter(|rule| rule.as_fixable().is_some())
@@ -148,7 +160,10 @@ mod tests {
     }
 
     fn messy_document(index: usize) -> Document {
-        Document::from_content(PathBuf::from("test.org"), MESSY_DOCUMENTS[index].to_string())
+        Document::from_content(
+            PathBuf::from("test.org"),
+            MESSY_DOCUMENTS[index].to_string(),
+        )
     }
 
     /// Outcome of fixing twice with one rule: what the check still reports
@@ -165,7 +180,10 @@ mod tests {
     fn messy_documents_exercise_every_fixable_rule() {
         let untested_ids: Vec<String> = offline_fixable_rules()
             .iter()
-            .filter(|rule| (0..MESSY_DOCUMENTS.len()).all(|index| rule.check(&messy_document(index)).is_empty()))
+            .filter(|rule| {
+                (0..MESSY_DOCUMENTS.len())
+                    .all(|index| rule.check(&messy_document(index)).is_empty())
+            })
             .map(|rule| rule.id().to_string())
             .collect();
         assert_eq!(untested_ids, Vec::<String>::new());
@@ -179,7 +197,12 @@ mod tests {
 
                 let outcome = fix_twice(rule.as_ref(), &mut document);
 
-                assert_eq!(outcome, (vec![], 0), "{} on document {document_index}", rule.id());
+                assert_eq!(
+                    outcome,
+                    (vec![], 0),
+                    "{} on document {document_index}",
+                    rule.id()
+                );
             }
         }
     }
@@ -191,9 +214,14 @@ mod tests {
             let mut document = messy_document(document_index);
 
             for rule in &rules {
-                rule.as_fixable().unwrap().fix(&mut document, &NoqaMap::default());
+                rule.as_fixable()
+                    .unwrap()
+                    .fix(&mut document, &NoqaMap::default());
             }
-            let remaining: Vec<Violation> = rules.iter().flat_map(|rule| rule.check(&document)).collect();
+            let remaining: Vec<Violation> = rules
+                .iter()
+                .flat_map(|rule| rule.check(&document))
+                .collect();
 
             assert_eq!(remaining, vec![], "document {document_index}");
         }
@@ -206,6 +234,9 @@ mod tests {
             .filter(|rule| rule.as_fixable().is_some())
             .map(|rule| rule.id().to_string())
             .collect();
-        assert_eq!(fixable_ids, vec!["ORG002", "ORG003", "ORG004", "ORG009", "ORG012", "ORG013"]);
+        assert_eq!(
+            fixable_ids,
+            vec!["ORG002", "ORG003", "ORG004", "ORG009", "ORG012", "ORG013"]
+        );
     }
 }

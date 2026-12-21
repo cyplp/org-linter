@@ -97,14 +97,20 @@ fn main() {
 
     let unknown_ids = options.unknown_rule_ids();
     if !unknown_ids.is_empty() {
-        eprintln!("unknown rule ID(s): {} (see --list-rules)", unknown_ids.join(", "));
+        eprintln!(
+            "unknown rule ID(s): {} (see --list-rules)",
+            unknown_ids.join(", ")
+        );
         process::exit(USAGE_ERROR_EXIT_CODE);
     }
 
     if cli.fix {
         let unfixable_ids = options.selected_unfixable_rule_ids();
         if !unfixable_ids.is_empty() {
-            eprintln!("warning: cannot fix automatically: {}", unfixable_ids.join(", "));
+            eprintln!(
+                "warning: cannot fix automatically: {}",
+                unfixable_ids.join(", ")
+            );
         }
     }
 
@@ -135,7 +141,10 @@ fn load_config(explicit_path: Option<&Path>) -> Result<Config, ConfigError> {
 /// Command-line options complete the configuration file: ignored rules add
 /// up, and `--no-network` applies on top of the file's settings.
 fn lint_options(cli: &Cli, config: &Config) -> LintOptions {
-    let base_settings = RuleSettings { is_offline: cli.no_network, ..RuleSettings::default() };
+    let base_settings = RuleSettings {
+        is_offline: cli.no_network,
+        ..RuleSettings::default()
+    };
     LintOptions {
         selected: cli.select.clone(),
         ignored: config.ignore.iter().chain(&cli.ignore).cloned().collect(),
@@ -202,27 +211,35 @@ fn print_org_stats_table(counts: &HashMap<String, usize>) {
         .iter()
         .map(|(rule, &count)| (rule.as_str(), count))
         .collect();
-    rows.sort_by(|(rule_a, count_a), (rule_b, count_b)| count_b.cmp(count_a).then(rule_a.cmp(rule_b)));
+    rows.sort_by(|(rule_a, count_a), (rule_b, count_b)| {
+        count_b.cmp(count_a).then(rule_a.cmp(rule_b))
+    });
 
-    let rule_col_width = rows.iter()
+    let rule_col_width = rows
+        .iter()
         .map(|(rule, _)| rule.len())
         .max()
         .unwrap_or(0)
         .max("Rule".len());
 
-    let count_col_width = rows.iter()
+    let count_col_width = rows
+        .iter()
         .map(|(_, count)| count.to_string().len())
         .max()
         .unwrap_or(0)
         .max("Occurrences".len());
 
-    let header_rule  = format!("{:<width$}", "Rule",        width = rule_col_width);
+    let header_rule = format!("{:<width$}", "Rule", width = rule_col_width);
     let header_count = format!("{:>width$}", "Occurrences", width = count_col_width);
     println!("| {} | {} |", header_rule, header_count);
-    println!("|{}+{}|", "-".repeat(rule_col_width + 2), "-".repeat(count_col_width + 2));
+    println!(
+        "|{}+{}|",
+        "-".repeat(rule_col_width + 2),
+        "-".repeat(count_col_width + 2)
+    );
 
     for (rule, count) in &rows {
-        let cell_rule  = format!("{:<width$}", rule,  width = rule_col_width);
+        let cell_rule = format!("{:<width$}", rule, width = rule_col_width);
         let cell_count = format!("{:>width$}", count, width = count_col_width);
         println!("| {} | {} |", cell_rule, cell_count);
     }

@@ -22,7 +22,11 @@ impl Document {
     pub fn from_content(path: PathBuf, content: String) -> Self {
         let lines: Vec<String> = content.lines().map(|line| line.to_string()).collect();
         let ends_with_newline = content.ends_with('\n');
-        Self { path, lines, ends_with_newline }
+        Self {
+            path,
+            lines,
+            ends_with_newline,
+        }
     }
 
     /// Kind of each line, computed from the current lines.

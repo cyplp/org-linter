@@ -1,5 +1,5 @@
+use super::{Fixable, Rule};
 use crate::{document::Document, noqa::NoqaMap, violation::Violation};
-use super::{Rule, Fixable};
 
 /// ORG009 – Files should end with exactly one newline.
 pub struct FileEndsNewline;
@@ -9,20 +9,32 @@ pub struct FileEndsNewline;
 /// `"a\n\n"` is the lines `["a", ""]`: each trailing `""` is one extra
 /// newline. A file made only of newlines keeps one line, i.e. `"\n"`.
 fn trailing_empty_line_count(doc: &Document) -> usize {
-    let empty_count = doc.lines.iter().rev().take_while(|line| line.is_empty()).count();
+    let empty_count = doc
+        .lines
+        .iter()
+        .rev()
+        .take_while(|line| line.is_empty())
+        .count();
     empty_count.min(doc.lines.len() - 1)
 }
 
 impl Rule for FileEndsNewline {
-    fn id(&self) -> &str { "ORG009" }
-    fn description(&self) -> &str { "Files should end with a single newline" }
+    fn id(&self) -> &str {
+        "ORG009"
+    }
+    fn description(&self) -> &str {
+        "Files should end with a single newline"
+    }
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
         if doc.lines.is_empty() {
             return vec![];
         }
         if !doc.ends_with_newline {
-            return vec![Violation::file_level(self.id(), "File does not end with a newline")];
+            return vec![Violation::file_level(
+                self.id(),
+                "File does not end with a newline",
+            )];
         }
         if trailing_empty_line_count(doc) > 0 {
             return vec![Violation::file_level(
@@ -56,8 +68,8 @@ impl Fixable for FileEndsNewline {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use crate::document::Document;
+    use std::path::PathBuf;
 
     fn doc(src: &str) -> Document {
         Document::from_content(PathBuf::from("test.org"), src.to_string())
@@ -90,13 +102,19 @@ mod tests {
 
     #[test]
     fn missing_newline_flagged() {
-        let expected = vec![Violation::file_level("ORG009", "File does not end with a newline")];
+        let expected = vec![Violation::file_level(
+            "ORG009",
+            "File does not end with a newline",
+        )];
         assert_eq!(violations("* Heading"), expected);
     }
 
     #[test]
     fn double_newline_flagged() {
-        let expected = vec![Violation::file_level("ORG009", "File ends with multiple newlines")];
+        let expected = vec![Violation::file_level(
+            "ORG009",
+            "File ends with multiple newlines",
+        )];
         assert_eq!(violations("* Heading\n\n"), expected);
     }
 

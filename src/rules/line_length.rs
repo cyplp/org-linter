@@ -1,5 +1,5 @@
-use crate::{document::Document, violation::Violation};
 use super::Rule;
+use crate::{document::Document, violation::Violation};
 
 /// ORG005 – Lines should not exceed `max_len` characters.
 pub struct LineLength {
@@ -7,12 +7,18 @@ pub struct LineLength {
 }
 
 impl Default for LineLength {
-    fn default() -> Self { Self { max_len: 120 } }
+    fn default() -> Self {
+        Self { max_len: 120 }
+    }
 }
 
 impl Rule for LineLength {
-    fn id(&self) -> &str { "ORG005" }
-    fn description(&self) -> &str { "Line length should not exceed the maximum" }
+    fn id(&self) -> &str {
+        "ORG005"
+    }
+    fn description(&self) -> &str {
+        "Line length should not exceed the maximum"
+    }
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
         doc.lines
@@ -23,7 +29,11 @@ impl Rule for LineLength {
                 Violation::new(
                     self.id(),
                     line_idx + 1,
-                    format!("Line is {} characters (max {})", line.chars().count(), self.max_len),
+                    format!(
+                        "Line is {} characters (max {})",
+                        line.chars().count(),
+                        self.max_len
+                    ),
                 )
             })
             .collect()
@@ -33,8 +43,8 @@ impl Rule for LineLength {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use crate::document::Document;
+    use std::path::PathBuf;
 
     fn doc(src: &str) -> Document {
         Document::from_content(PathBuf::from("test.org"), src.to_string())
@@ -50,7 +60,11 @@ mod tests {
     fn long_line_detected() {
         let long = "x".repeat(121);
         let document = doc(&format!("{long}\n"));
-        let expected = vec![Violation::new("ORG005", 1, "Line is 121 characters (max 120)")];
+        let expected = vec![Violation::new(
+            "ORG005",
+            1,
+            "Line is 121 characters (max 120)",
+        )];
         assert_eq!(LineLength::default().check(&document), expected);
     }
 

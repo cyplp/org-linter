@@ -1,12 +1,16 @@
+use super::{heading_levels, Rule};
 use crate::{document::Document, violation::Violation};
-use super::{Rule, heading_levels};
 
 /// ORG001 – Heading levels must increment by at most one at a time.
 pub struct HeadingIncrement;
 
 impl Rule for HeadingIncrement {
-    fn id(&self) -> &str { "ORG001" }
-    fn description(&self) -> &str { "Heading levels should only increment by one level at a time" }
+    fn id(&self) -> &str {
+        "ORG001"
+    }
+    fn description(&self) -> &str {
+        "Heading levels should only increment by one level at a time"
+    }
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
         let mut violations = Vec::new();
@@ -33,8 +37,8 @@ impl Rule for HeadingIncrement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use crate::document::Document;
+    use std::path::PathBuf;
 
     fn doc(src: &str) -> Document {
         Document::from_content(PathBuf::from("test.org"), src.to_string())
@@ -49,7 +53,11 @@ mod tests {
     #[test]
     fn skip_level_detected() {
         let document = doc("* H1\n*** H3 skipped\n");
-        let expected = vec![Violation::new("ORG001", 2, "Heading jumped from level 1 to level 3")];
+        let expected = vec![Violation::new(
+            "ORG001",
+            2,
+            "Heading jumped from level 1 to level 3",
+        )];
         assert_eq!(HeadingIncrement.check(&document), expected);
     }
 

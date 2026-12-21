@@ -28,7 +28,9 @@ impl NoqaMap {
                     noqa_map.disable_line(target_idx + 1, &rule_ids);
                 }
             } else if let Some(rule_list) = trimmed.strip_prefix(FILE_DIRECTIVE) {
-                noqa_map.file_level.push((line_no, parse_rule_list(rule_list)));
+                noqa_map
+                    .file_level
+                    .push((line_no, parse_rule_list(rule_list)));
             } else if let Some(pos) = line.find(FILE_DIRECTIVE) {
                 let rule_ids = parse_rule_list(&line[pos + FILE_DIRECTIVE.len()..]);
                 noqa_map.disable_line(line_no, &rule_ids);
@@ -38,16 +40,27 @@ impl NoqaMap {
     }
 
     fn disable_line(&mut self, line_no: usize, rule_ids: &HashSet<String>) {
-        self.inline.entry(line_no).or_default().extend(rule_ids.iter().cloned());
+        self.inline
+            .entry(line_no)
+            .or_default()
+            .extend(rule_ids.iter().cloned());
     }
 
     pub fn is_disabled(&self, rule_id: &str, line: Option<usize>) -> bool {
         match line {
             Some(line_no) => {
-                self.inline.get(&line_no).is_some_and(|rule_set| rule_set.contains(rule_id))
-                    || self.file_level.iter().any(|(from, rule_set)| line_no >= *from && rule_set.contains(rule_id))
+                self.inline
+                    .get(&line_no)
+                    .is_some_and(|rule_set| rule_set.contains(rule_id))
+                    || self
+                        .file_level
+                        .iter()
+                        .any(|(from, rule_set)| line_no >= *from && rule_set.contains(rule_id))
             }
-            None => self.file_level.iter().any(|(_, rule_set)| rule_set.contains(rule_id)),
+            None => self
+                .file_level
+                .iter()
+                .any(|(_, rule_set)| rule_set.contains(rule_id)),
         }
     }
 }
@@ -63,14 +76,19 @@ pub fn is_next_line_directive(line: &str) -> bool {
 /// comment cannot be put inside it.
 fn next_element_lines(lines: &[String], starts: &[usize], directive_idx: usize) -> Vec<usize> {
     let target = (directive_idx + 1..lines.len()).find(|&idx| !is_next_line_directive(&lines[idx]));
-    let Some(target_idx) = target else { return vec![] };
+    let Some(target_idx) = target else {
+        return vec![];
+    };
     (target_idx..lines.len())
         .take_while(|&idx| starts[idx] == target_idx)
         .collect()
 }
 
 fn parse_rule_list(raw: &str) -> HashSet<String> {
-    raw.split(',').map(|entry| entry.trim().to_string()).filter(|rule_id| !rule_id.is_empty()).collect()
+    raw.split(',')
+        .map(|entry| entry.trim().to_string())
+        .filter(|rule_id| !rule_id.is_empty())
+        .collect()
 }
 
 #[cfg(test)]
@@ -145,7 +163,9 @@ mod tests {
 
     #[test]
     fn stacked_next_line_directives_target_same_line() {
-        let noqa_map = NoqaMap::from_lines(&lines("# noqa-next-line: ORG005\n# noqa-next-line: ORG002\ntext\n"));
+        let noqa_map = NoqaMap::from_lines(&lines(
+            "# noqa-next-line: ORG005\n# noqa-next-line: ORG002\ntext\n",
+        ));
         let disabled = [("ORG005", 3), ("ORG002", 3), ("ORG005", 2)]
             .map(|(rule_id, line_no)| noqa_map.is_disabled(rule_id, Some(line_no)));
         assert_eq!(disabled, [true, true, false]);

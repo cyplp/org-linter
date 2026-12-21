@@ -81,7 +81,10 @@ fn add_noqa_makes_check_pass_and_is_idempotent() {
     let check = run_linter(&["--check", path_arg]);
 
     assert_eq!(second_run.stdout, Vec::<u8>::new());
-    assert_eq!(fs::read_to_string(&file_path).unwrap(), content_after_first_run);
+    assert_eq!(
+        fs::read_to_string(&file_path).unwrap(),
+        content_after_first_run
+    );
     assert_eq!(check.status.code(), Some(0));
 }
 
@@ -91,7 +94,13 @@ fn fix_without_network_links_urls_with_domain() {
     let file_path = dir.path().join("notes.org");
     fs::write(&file_path, "* H\n\nSee https://example.com/page.\n").unwrap();
 
-    let output = run_linter(&["--fix", "--no-network", "--select", "ORG013", file_path.to_str().unwrap()]);
+    let output = run_linter(&[
+        "--fix",
+        "--no-network",
+        "--select",
+        "ORG013",
+        file_path.to_str().unwrap(),
+    ]);
 
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
@@ -115,7 +124,10 @@ fn ignore_option_skips_rule() {
     let reported = run_linter_in(dir.path(), &["--check", "notes.org"]);
     let ignored = run_linter_in(dir.path(), &["--check", "--ignore", "ORG007", "notes.org"]);
 
-    assert_eq!((reported.status.code(), ignored.status.code()), (Some(1), Some(0)));
+    assert_eq!(
+        (reported.status.code(), ignored.status.code()),
+        (Some(1), Some(0))
+    );
 }
 
 #[test]
@@ -123,7 +135,11 @@ fn config_file_is_found_from_a_subdirectory() {
     let dir = TempDir::new().unwrap();
     let notes_dir = dir.path().join("notes");
     fs::create_dir(&notes_dir).unwrap();
-    fs::write(dir.path().join(".org-linter.toml"), "ignore = [\"ORG007\"]\n").unwrap();
+    fs::write(
+        dir.path().join(".org-linter.toml"),
+        "ignore = [\"ORG007\"]\n",
+    )
+    .unwrap();
     fs::write(notes_dir.join("notes.org"), TWO_TOP_HEADINGS).unwrap();
 
     let output = run_linter_in(&notes_dir, &["--check", "notes.org"]);
@@ -134,7 +150,11 @@ fn config_file_is_found_from_a_subdirectory() {
 #[test]
 fn config_file_sets_rule_parameters() {
     let dir = TempDir::new().unwrap();
-    fs::write(dir.path().join(".org-linter.toml"), "[ORG005]\nmax_line_length = 10\n").unwrap();
+    fs::write(
+        dir.path().join(".org-linter.toml"),
+        "[ORG005]\nmax_line_length = 10\n",
+    )
+    .unwrap();
     fs::write(dir.path().join("notes.org"), "* H\n\n12345678901\n").unwrap();
 
     let output = run_linter_in(dir.path(), &["--select", "ORG005", "notes.org"]);
@@ -148,7 +168,11 @@ fn config_file_sets_rule_parameters() {
 #[test]
 fn invalid_config_is_a_usage_error() {
     let dir = TempDir::new().unwrap();
-    fs::write(dir.path().join(".org-linter.toml"), "[ORG005]\nmax_len = 10\n").unwrap();
+    fs::write(
+        dir.path().join(".org-linter.toml"),
+        "[ORG005]\nmax_len = 10\n",
+    )
+    .unwrap();
     fs::write(dir.path().join("notes.org"), "* H\n").unwrap();
 
     let output = run_linter_in(dir.path(), &["--check", "notes.org"]);
@@ -173,8 +197,17 @@ fn violations_go_to_stdout() {
 
     let output = run_linter_in(dir.path(), &["--select", "ORG002", "notes.org"]);
 
-    let streams = (String::from_utf8(output.stdout).unwrap(), String::from_utf8(output.stderr).unwrap());
-    assert_eq!(streams, ("notes.org:3 [ORG002] Trailing whitespace\n".to_string(), String::new()));
+    let streams = (
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    );
+    assert_eq!(
+        streams,
+        (
+            "notes.org:3 [ORG002] Trailing whitespace\n".to_string(),
+            String::new()
+        )
+    );
 }
 
 #[test]
@@ -207,7 +240,10 @@ fn fix_warns_about_unfixable_selected_rules() {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("notes.org"), "* H\n").unwrap();
 
-    let output = run_linter_in(dir.path(), &["--fix", "--select", "ORG002,ORG005", "notes.org"]);
+    let output = run_linter_in(
+        dir.path(),
+        &["--fix", "--select", "ORG002,ORG005", "notes.org"],
+    );
 
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
@@ -225,7 +261,10 @@ fn check_reports_violations_and_fails() {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("notes.org"), "text\n* A\n").unwrap();
 
-    let output = run_linter_in(dir.path(), &["--check", "--select", "ORG006,ORG008,ORG010", "notes.org"]);
+    let output = run_linter_in(
+        dir.path(),
+        &["--check", "--select", "ORG006,ORG008,ORG010", "notes.org"],
+    );
 
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
@@ -242,7 +281,10 @@ fn file_level_violation_has_no_line_number() {
 
     let output = run_linter_in(dir.path(), &["--select", "ORG009", "notes.org"]);
 
-    assert_eq!(stdout_of(&output), "notes.org [ORG009] File does not end with a newline\n");
+    assert_eq!(
+        stdout_of(&output),
+        "notes.org [ORG009] File does not end with a newline\n"
+    );
 }
 
 #[test]
@@ -253,7 +295,10 @@ fn report_without_check_succeeds_despite_violations() {
     let output = run_linter_in(dir.path(), &["--select", "ORG007", "notes.org"]);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(stdout_of(&output), "notes.org:2 [ORG007] Multiple top-level headings in the same document\n");
+    assert_eq!(
+        stdout_of(&output),
+        "notes.org:2 [ORG007] Multiple top-level headings in the same document\n"
+    );
 }
 
 #[test]
@@ -271,7 +316,10 @@ fn fix_rewrites_files_found_in_directory() {
         fs::read_to_string(sub_dir.join("notes.md")).unwrap(),
     );
     assert_eq!(stdout_of(&output), "sub/notes.org: fixed 4 issue(s)\n");
-    assert_eq!(contents, ("* A\n\ntext    1\n".to_string(), "trailing  \n".to_string()));
+    assert_eq!(
+        contents,
+        ("* A\n\ntext    1\n".to_string(), "trailing  \n".to_string())
+    );
 }
 
 #[test]
@@ -279,7 +327,10 @@ fn stats_prints_org_table_sorted_by_count() {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("a.org"), "* A  \n* B  \n").unwrap();
 
-    let output = run_linter_in(dir.path(), &["--stats", "--select", "ORG002,ORG007", "a.org"]);
+    let output = run_linter_in(
+        dir.path(),
+        &["--stats", "--select", "ORG002,ORG007", "a.org"],
+    );
 
     assert_eq!(
         stdout_of(&output),

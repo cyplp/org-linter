@@ -201,6 +201,7 @@ org-linter --stats ~/notes
 | ORG024 | Statistics cookies must match the tasks or checkboxes they count          |    ✓    |
 | ORG025 | Source blocks must name their language                                    |         |
 | ORG026 | Headings must have a title                                                |         |
+| ORG027 | Headings under the same parent must have different titles                 |         |
 
 ### ORG003 and the tabs it keeps
 

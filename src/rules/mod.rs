@@ -123,6 +123,7 @@ mod multiple_blank_lines;
 mod noqa_usage;
 mod planning_position;
 mod property_drawer_position;
+mod sibling_titles;
 mod single_top_heading;
 mod source_block_language;
 mod statistics_cookies;
@@ -150,6 +151,7 @@ pub use multiple_blank_lines::MultipleBlankLines;
 pub use noqa_usage::{NoqaUsage, NOQA_USAGE_ID};
 pub use planning_position::PlanningPosition;
 pub use property_drawer_position::PropertyDrawerPosition;
+pub use sibling_titles::SiblingTitles;
 pub use single_top_heading::SingleTopHeading;
 pub use source_block_language::SourceBlockLanguage;
 pub use statistics_cookies::StatisticsCookies;
@@ -247,6 +249,7 @@ fn text_rules(settings: &RuleSettings, ports: RulePorts) -> Vec<Box<dyn Rule>> {
         Box::new(StatisticsCookies),
         Box::new(SourceBlockLanguage),
         Box::new(EmptyHeadings),
+        Box::new(SiblingTitles),
     ]
 }
 

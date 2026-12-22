@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
   `--fix` updates them.
 - ORG025 reports the source blocks without language.
 - ORG026 reports the headings without title, such as `* TODO :home:`.
+- ORG027 reports the headings that have the same title and the same parent.
 
 ### Changed
 

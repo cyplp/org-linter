@@ -10,7 +10,7 @@ use std::time::Duration;
 use org_linter::{
     config::{discover, Config, ConfigError},
     exclusion::ExcludedPaths,
-    linter::{add_noqa_to_file, check_file, fix_file, FileError, LintOptions},
+    linter::{add_noqa_to_file, check_file, fix_file, prefetch_titles, FileError, LintOptions},
     output::QuietWhenClosed,
     rules::{all_rules, OfflineTitleResolver, RuleSettings, TitleResolver},
     title_resolver::{HttpTitleResolver, DEFAULT_TITLE_TIMEOUT},
@@ -200,6 +200,10 @@ fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
     if cli.add_noqa {
         run_add_noqa(&files, &options, out, &mut status)?;
     } else if cli.fix {
+        if cli.fetch_titles {
+            prefetch_titles(&files, &options);
+        }
+
         run_fix(&files, &options, out, &mut status)?;
     } else if cli.stats {
         run_stats(&files, &options, out, &mut status)?;

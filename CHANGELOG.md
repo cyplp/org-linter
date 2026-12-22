@@ -64,6 +64,8 @@ These changes may break scripts, or a CI job that used to pass:
 - ORG013 keeps the `//` of the URLs it links, and leaves out the punctuation that
   follows them.
 - ORG013 ignores URLs in inline code, angle links, keywords and property values.
+- ORG013 fetches page titles up to 16 at a time, and each page once per run. It
+  reads HTML pages only, and no more than 2 MiB of each.
 - ORG013 decodes every HTML entity of page titles, and removes the brackets that
   would break the link.
 - Directories that cannot be read are reported instead of being skipped, and

@@ -118,7 +118,7 @@ mod subtree_parent;
 mod table_format;
 mod trailing_spaces;
 
-pub use bare_url::{BareUrl, OfflineTitleResolver, TitleResolver};
+pub use bare_url::{fixable_bare_urls, BareUrl, OfflineTitleResolver, TitleResolver, BARE_URL_ID};
 pub use file_ends_newline::FileEndsNewline;
 pub use first_line_heading::FirstLineHeading;
 pub use hard_tabs::HardTabs;

@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::{BufRead, BufReader, ErrorKind, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::thread;
@@ -122,27 +122,70 @@ fn fetch_titles_describes_links_by_the_title_of_their_page() {
     let url = format!("http://{}/page", listener.local_addr().unwrap());
     // Not joined: it would wait forever if the linter did not connect.
     thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        // The request is read first: closing with unread data resets the
-        // connection.
-        let request_lines = BufReader::new(stream.try_clone().unwrap()).lines();
-        request_lines
-            .map_while(Result::ok)
-            .take_while(|line| !line.is_empty())
-            .for_each(drop);
-
-        let body = "<title>My page</title>";
-        write!(
-            stream,
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        )
-        .unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        answer_with_title(stream);
     });
 
     let content = fix_bare_url(&url, &["--fetch-titles"]);
 
     assert_eq!(content, format!("* H\n\nSee [[{url}][My page]].\n"));
+}
+
+#[test]
+fn titles_of_several_files_are_fetched_together() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    // Answers only once both pages are asked for.
+    thread::spawn(move || {
+        let streams: Vec<TcpStream> = listener.incoming().take(2).map(Result::unwrap).collect();
+        for stream in streams {
+            answer_with_title(stream);
+        }
+    });
+
+    let dir = TempDir::new().unwrap();
+    let file_names = ["one.org", "two.org"];
+    for file_name in file_names {
+        let content = format!("* H\n\nSee {address}/{file_name}.\n");
+        fs::write(dir.path().join(file_name), content).unwrap();
+    }
+
+    fix_bare_urls_in(dir.path(), &["--fetch-titles", "."]);
+
+    let contents = file_names.map(|name| fs::read_to_string(dir.path().join(name)).unwrap());
+    let expected = file_names.map(|name| format!("* H\n\nSee [[{address}/{name}][My page]].\n"));
+    assert_eq!(contents, expected);
+}
+
+/// Answer a request with a page titled `My page`.
+fn answer_with_title(mut stream: TcpStream) {
+    // The request is read first: closing with unread data resets the
+    // connection.
+    let request_lines = BufReader::new(stream.try_clone().unwrap()).lines();
+    request_lines
+        .map_while(Result::ok)
+        .take_while(|line| !line.is_empty())
+        .for_each(drop);
+
+    let body = "<title>My page</title>";
+    write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+}
+
+/// Fix the bare URLs of the files of `dir`.
+fn fix_bare_urls_in(dir: &Path, args: &[&str]) {
+    Command::new(env!("CARGO_BIN_EXE_org-linter"))
+        .current_dir(dir)
+        // Local URLs must be reached directly, whatever proxy the system has.
+        .env("NO_PROXY", "127.0.0.1")
+        .args(["--fix", "--select", "ORG013"])
+        .args(args)
+        .output()
+        .unwrap();
 }
 
 /// Content of a file holding `url` once fixed with `options`.
@@ -151,14 +194,7 @@ fn fix_bare_url(url: &str, options: &[&str]) -> String {
     let file_path = dir.path().join("notes.org");
     fs::write(&file_path, format!("* H\n\nSee {url}.\n")).unwrap();
 
-    Command::new(env!("CARGO_BIN_EXE_org-linter"))
-        .current_dir(dir.path())
-        // Local URLs must be reached directly, whatever proxy the system has.
-        .env("NO_PROXY", "127.0.0.1")
-        .args(["--fix", "--select", "ORG013", "notes.org"])
-        .args(options)
-        .output()
-        .unwrap();
+    fix_bare_urls_in(dir.path(), &[&["notes.org"], options].concat());
 
     fs::read_to_string(&file_path).unwrap()
 }

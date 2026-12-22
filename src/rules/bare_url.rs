@@ -3,9 +3,10 @@ use crate::{
     document::Document, inline_markup::raw_markup_end, line_kind::LineKind, noqa::NoqaMap,
     violation::Violation,
 };
-use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
+
+pub const BARE_URL_ID: &str = "ORG013";
 
 const URL_SCHEMES: [&str; 2] = ["http://", "https://"];
 
@@ -243,7 +244,14 @@ fn sanitize_description(title: &str) -> String {
 /// rule run offline and be tested without network.
 pub trait TitleResolver: Send + Sync {
     /// Title of the page at `url`, or `None` when it cannot be obtained.
+    ///
+    /// Called for each link, even to the same page: a slow resolver should
+    /// remember its answers.
     fn resolve(&self, url: &str) -> Option<String>;
+
+    /// Announce the URLs about to be resolved, so that a slow resolver can
+    /// get their titles together. Does nothing by default.
+    fn prefetch(&self, _urls: &[String]) {}
 }
 
 /// Never touches the network: links get the domain as description.
@@ -253,6 +261,44 @@ impl TitleResolver for OfflineTitleResolver {
     fn resolve(&self, _url: &str) -> Option<String> {
         None
     }
+}
+
+/// Lines holding bare URLs that no `# noqa` silences.
+fn fixable_line_indices(doc: &Document, noqa: &NoqaMap) -> Vec<usize> {
+    let line_kinds = doc.line_kinds();
+    doc.lines
+        .iter()
+        .enumerate()
+        .filter(|&(line_idx, line)| {
+            is_org_text(line_kinds[line_idx], line)
+                && !noqa.is_disabled(BARE_URL_ID, Some(line_idx + 1))
+                && !bare_url_ranges(line).is_empty()
+        })
+        .map(|(line_idx, _)| line_idx)
+        .collect()
+}
+
+/// URLs that the fix of ORG013 turns into links, in the order of the text.
+///
+/// ```
+/// use org_linter::{document::Document, rules::fixable_bare_urls};
+///
+/// let content = "See https://a.org.\nhttps://b.org # noqa: ORG013\n";
+/// let document = Document::from_content(content);
+///
+/// assert_eq!(fixable_bare_urls(&document), ["https://a.org"]);
+/// ```
+pub fn fixable_bare_urls(doc: &Document) -> Vec<String> {
+    let noqa = NoqaMap::from_lines(&doc.lines);
+    fixable_line_indices(doc, &noqa)
+        .into_iter()
+        .flat_map(|line_idx| {
+            let line = &doc.lines[line_idx];
+            bare_url_ranges(line)
+                .into_iter()
+                .map(|range| line[range].to_string())
+        })
+        .collect()
 }
 
 pub struct BareUrl {
@@ -274,15 +320,13 @@ impl BareUrl {
             .unwrap_or_else(|| domain_from_url(url))
     }
 
-    fn link_bare_urls(&self, line: &str, cache: &mut HashMap<String, String>) -> String {
+    fn link_bare_urls(&self, line: &str) -> String {
         let mut result = String::new();
         let mut copied_until = 0;
 
         for range in bare_url_ranges(line) {
             let url = &line[range.clone()];
-            let description = cache
-                .entry(url.to_string())
-                .or_insert_with(|| self.describe(url));
+            let description = self.describe(url);
 
             result.push_str(&line[copied_until..range.start]);
             let path = escape_link_path(url);
@@ -297,7 +341,7 @@ impl BareUrl {
 
 impl Rule for BareUrl {
     fn id(&self) -> &str {
-        "ORG013"
+        BARE_URL_ID
     }
     fn description(&self) -> &str {
         "HTTP/HTTPS URLs must be wrapped in org-mode markup links"
@@ -337,28 +381,13 @@ impl Fixable for BareUrl {
     }
 
     fn fix(&self, doc: &mut Document, noqa: &NoqaMap) -> usize {
-        let mut cache = HashMap::new();
-        let mut count = 0;
+        let line_indices = fixable_line_indices(doc, noqa);
 
-        let line_kinds = doc.line_kinds();
-
-        for (line_idx, line) in doc.lines.iter_mut().enumerate() {
-            if !is_org_text(line_kinds[line_idx], line) {
-                continue;
-            }
-            if noqa.is_disabled(self.id(), Some(line_idx + 1)) {
-                continue;
-            }
-            if bare_url_ranges(line).is_empty() {
-                continue;
-            }
-            let fixed = self.link_bare_urls(line, &mut cache);
-            if fixed != *line {
-                *line = fixed;
-                count += 1;
-            }
+        for &line_idx in &line_indices {
+            doc.lines[line_idx] = self.link_bare_urls(&doc.lines[line_idx]);
         }
-        count
+
+        line_indices.len()
     }
 }
 

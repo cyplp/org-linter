@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::{
@@ -11,7 +11,8 @@ use crate::{
     noqa::{is_next_line_directive, NoqaMap, FILE_DIRECTIVE, NEXT_LINE_DIRECTIVE},
     plain_list::{indent_width, item_content_indent, previous_items},
     rules::{
-        all_rules, fix_all, OfflineTitleResolver, Rule, RuleSettings, TitleResolver, NOQA_USAGE_ID,
+        all_rules, fix_all, fixable_bare_urls, OfflineTitleResolver, Rule, RuleSettings,
+        TitleResolver, BARE_URL_ID, NOQA_USAGE_ID,
     },
     violation::Violation,
 };
@@ -151,6 +152,23 @@ pub fn check_file(path: &Path, options: &LintOptions) -> Result<LintResult, File
         path: path.display().to_string(),
         violations,
     })
+}
+
+/// Get together the page titles that fixing `paths` needs. Notes are often many
+/// small files: fetching file by file would still wait for one page at a time.
+///
+/// A file that cannot be read is skipped: fixing it reports the error.
+pub fn prefetch_titles(paths: &[PathBuf], options: &LintOptions) {
+    if !options.is_rule_enabled(BARE_URL_ID) {
+        return;
+    }
+
+    let urls: Vec<String> = paths
+        .iter()
+        .filter_map(|path| Document::from_path(path).ok())
+        .flat_map(|doc| fixable_bare_urls(&doc))
+        .collect();
+    options.title_resolver.prefetch(&urls);
 }
 
 /// Apply selected fixable rules to a file and write it back if changed.
@@ -329,6 +347,7 @@ fn merge_into_directive(line: &str, marker: &str, rule_ids: &BTreeSet<String>) -
 mod tests {
     use super::*;
     use std::fs;
+    use std::sync::Mutex;
     use tempfile::TempDir;
 
     /// Text over the default limit of ORG005.
@@ -675,5 +694,43 @@ mod tests {
         let result = fix_content(content, &["ORG009"]);
 
         assert_eq!(result, (0, content.to_string()));
+    }
+
+    /// Remembers the URLs it was asked to prefetch.
+    #[derive(Default)]
+    struct RecordingResolver(Mutex<Vec<String>>);
+
+    impl TitleResolver for RecordingResolver {
+        fn resolve(&self, _url: &str) -> Option<String> {
+            None
+        }
+
+        fn prefetch(&self, urls: &[String]) {
+            self.0.lock().unwrap().extend_from_slice(urls);
+        }
+    }
+
+    #[test]
+    fn prefetched_titles_are_those_the_fix_needs() {
+        let dir = TempDir::new().unwrap();
+        let paths = ["one.org", "missing.org", "two.org"].map(|name| dir.path().join(name));
+        let content = "https://a.org\n[[https://b.org]]\nhttps://c.org # noqa: ORG013\n";
+        fs::write(&paths[0], content).unwrap();
+        fs::write(&paths[2], "https://d.org https://e.org\n").unwrap();
+
+        let prefetched_urls = [vec![], vec![BARE_URL_ID.to_string()]].map(|ignored| {
+            let resolver = Arc::new(RecordingResolver::default());
+            let options = LintOptions {
+                ignored,
+                title_resolver: resolver.clone(),
+                ..LintOptions::default()
+            };
+            prefetch_titles(&paths, &options);
+            let urls = resolver.0.lock().unwrap().clone();
+            urls
+        });
+
+        let expected_urls = ["https://a.org", "https://d.org", "https://e.org"].map(String::from);
+        assert_eq!(prefetched_urls, [expected_urls.to_vec(), vec![]]);
     }
 }

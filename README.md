@@ -231,8 +231,9 @@ but exporters also copy it as written into metadata, such as the HTML
 `<title>`, where a link would show its brackets.
 
 `--fix` describes the link it makes from a bare URL by its domain, without using
-the network. With `--fetch-titles`, it fetches each page (3-second timeout) to
-use its `<title>` instead, and falls back to the domain:
+the network. With `--fetch-titles`, it fetches each page once (3-second timeout,
+up to 16 pages at a time) to use its `<title>` instead, and falls back to the
+domain:
 
 ```bash
 org-linter --fix --fetch-titles notes.org

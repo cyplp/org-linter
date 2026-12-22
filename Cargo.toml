@@ -10,6 +10,9 @@ homepage = "https://github.com/cyplp/org-linter"
 readme = "README.md"
 keywords = ["org-mode", "linter", "emacs", "cli"]
 categories = ["command-line-utilities", "development-tools"]
+# A list of what to publish, not of what to leave out: a new file at the root,
+# such as working notes, stays out of the package by default.
+include = ["/src/**", "/tests/**", "/README.md", "/LICENSE"]
 
 [[bin]]
 name = "org-linter"

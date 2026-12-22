@@ -46,7 +46,7 @@ parent directory, which are skipped since no Org file can be behind them.
 |----------------------|-------------------------------------------------------------------|
 | *(none)*             | Report violations                                                 |
 | `--check`            | Report violations and exit with status `1` if any are found       |
-| `--fix`              | Fix auto-fixable violations in place                              |
+| `--fix`              | Fix violations in place, then report like `--check` what remains  |
 | `--add-noqa`         | Add `# noqa` comments that silence the violations                 |
 | `--stats`            | Print an Org table of violation counts per rule                   |
 | `--select <IDS>`     | Only process these rule IDs, comma-separated (default: all rules) |
@@ -61,11 +61,11 @@ parent directory, which are skipped since no Org file can be behind them.
 
 ### Exit status
 
-| Status | Meaning                                                    |
-|--------|------------------------------------------------------------|
-| `0`    | Success (violations only change the status with `--check`) |
-| `1`    | `--check` found violations                                 |
-| `2`    | Error, reported on stderr                                  |
+| Status | Meaning                                                       |
+|--------|---------------------------------------------------------------|
+| `0`    | Success, or violations reported without `--check` or `--fix`  |
+| `1`    | `--check` found violations, or `--fix` could not fix them all |
+| `2`    | Error, reported on stderr                                     |
 
 An invalid option or configuration, or a path that does not exist, stops
 org-linter before it reads any file. A file or directory that cannot be
@@ -129,6 +129,13 @@ Use it in CI or a pre-commit hook:
 
 ```bash
 org-linter --check docs/
+```
+
+Fix what can be fixed, and fail if violations remain. Those that need a
+decision, such as ORG005, are left to you:
+
+```bash
+org-linter --fix docs/
 ```
 
 Fix trailing spaces and tabs only:

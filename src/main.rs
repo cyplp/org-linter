@@ -17,7 +17,7 @@ use org_linter::{
     walker::collect_org_files,
 };
 
-/// Exit status when `--check` finds violations.
+/// Exit status when `--check` finds violations, or `--fix` leaves some.
 const VIOLATIONS_EXIT_CODE: i32 = 1;
 
 /// Exit status when the command cannot do all that was asked (invalid
@@ -58,10 +58,10 @@ impl RunStatus {
     /// Errors prevail over violations: the violations of a file that could
     /// not be read are unknown, and a file that could not be fixed must not
     /// pass for a fixed one.
-    fn exit_code(&self, is_check: bool) -> i32 {
+    fn exit_code(&self, must_fail_on_violations: bool) -> i32 {
         if self.has_errors {
             ERROR_EXIT_CODE
-        } else if is_check && self.has_violations {
+        } else if must_fail_on_violations && self.has_violations {
             VIOLATIONS_EXIT_CODE
         } else {
             0
@@ -84,7 +84,7 @@ struct Cli {
     #[arg(long, conflicts_with_all = ["fix", "add_noqa", "stats"])]
     check: bool,
 
-    /// Fix trivially auto-fixable violations in place
+    /// Fix auto-fixable violations in place, and exit with error if others remain
     #[arg(long, conflicts_with_all = ["check", "add_noqa", "stats"])]
     fix: bool,
 
@@ -179,12 +179,13 @@ fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
         }
     }
 
+    let must_fail_on_violations = cli.check || cli.fix;
     let mut status = RunStatus::default();
     let files = collect_files(&cli.paths, &mut status);
 
     if files.is_empty() {
         print_stderr!("No .org files found.");
-        return Ok(status.exit_code(cli.check));
+        return Ok(status.exit_code(must_fail_on_violations));
     }
 
     if cli.add_noqa {
@@ -196,7 +197,7 @@ fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
     } else {
         run_check(&files, &options, out, &mut status)?;
     }
-    Ok(status.exit_code(cli.check))
+    Ok(status.exit_code(must_fail_on_violations))
 }
 
 /// The `.org` files under `paths`. What cannot be looked into is reported:
@@ -265,22 +266,34 @@ fn run_check(
     status: &mut RunStatus,
 ) -> io::Result<()> {
     for path in files {
-        match check_file(path, options) {
-            Ok(result) => {
-                for violation in &result.violations {
-                    writeln!(out, "{}", format_violation(&result.path, violation))?;
-                }
-
-                if !result.is_clean() {
-                    status.has_violations = true;
-                }
-            }
-            Err(err) => status.report_file_error(path, &err),
-        }
+        report_violations(path, options, out, status)?;
     }
     Ok(())
 }
 
+fn report_violations(
+    path: &Path,
+    options: &LintOptions,
+    out: &mut impl Write,
+    status: &mut RunStatus,
+) -> io::Result<()> {
+    match check_file(path, options) {
+        Ok(result) => {
+            for violation in &result.violations {
+                writeln!(out, "{}", format_violation(&result.path, violation))?;
+            }
+
+            if !result.is_clean() {
+                status.has_violations = true;
+            }
+        }
+        Err(err) => status.report_file_error(path, &err),
+    }
+    Ok(())
+}
+
+/// Fix the files, then report what is left: a run that ends well leaves
+/// nothing for `--check` to find.
 fn run_fix(
     files: &[PathBuf],
     options: &LintOptions,
@@ -289,8 +302,13 @@ fn run_fix(
 ) -> io::Result<()> {
     for path in files {
         match fix_file(path, options) {
-            Ok(0) => {}
-            Ok(fix_count) => writeln!(out, "{}: fixed {fix_count} issue(s)", path.display())?,
+            Ok(fix_count) => {
+                if fix_count > 0 {
+                    writeln!(out, "{}: fixed {fix_count} issue(s)", path.display())?;
+                }
+
+                report_violations(path, options, out, status)?;
+            }
             Err(err) => status.report_file_error(path, &err),
         }
     }

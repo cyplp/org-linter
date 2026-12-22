@@ -283,6 +283,29 @@ fn fix_warns_about_unfixable_selected_rules() {
     );
 }
 
+#[test]
+fn fix_reports_remaining_violations_and_fails() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("fixable.org"), "* H  \n").unwrap();
+    fs::write(dir.path().join("notes.org"), "* A  \n\ntext\n** B\n").unwrap();
+
+    let outcomes = ["fixable.org", "notes.org"].map(|path| {
+        let output = run_linter_in(dir.path(), &["--fix", path]);
+        (output.status.code(), stdout_of(&output))
+    });
+
+    let expected = [
+        (Some(0), "fixable.org: fixed 1 issue(s)\n".to_string()),
+        (
+            Some(1),
+            "notes.org: fixed 1 issue(s)\n\
+             notes.org:4: [ORG006] Heading should be preceded by a blank line\n"
+                .to_string(),
+        ),
+    ];
+    assert_eq!(outcomes, expected);
+}
+
 fn stdout_of(output: &Output) -> String {
     String::from_utf8(output.stdout.clone()).unwrap()
 }

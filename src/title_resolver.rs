@@ -1,4 +1,4 @@
-//! Adapters giving ORG013 the title of a web page.
+//! Adapter giving ORG013 the title of a web page.
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -12,8 +12,8 @@ pub const DEFAULT_TITLE_TIMEOUT: Duration = Duration::from_secs(3);
 /// Fetches the page over HTTP and reads its `<title>`.
 pub struct HttpTitleResolver {
     timeout: Duration,
-    // Built on first use: rules are instantiated for every checked file, and
-    // a blocking client starts its own runtime, which a check never needs.
+    // Built on first use: a blocking client starts its own runtime, which a
+    // check never needs.
     client: OnceLock<reqwest::blocking::Client>,
 }
 
@@ -23,12 +23,6 @@ impl HttpTitleResolver {
             timeout,
             client: OnceLock::new(),
         }
-    }
-}
-
-impl Default for HttpTitleResolver {
-    fn default() -> Self {
-        Self::new(DEFAULT_TITLE_TIMEOUT)
     }
 }
 
@@ -43,15 +37,6 @@ impl TitleResolver for HttpTitleResolver {
             .filter(|response| response.status().is_success())
             .and_then(|response| response.text().ok())
             .and_then(|html| extract_title(&html))
-    }
-}
-
-/// Never touches the network: links get the domain as description.
-pub struct OfflineTitleResolver;
-
-impl TitleResolver for OfflineTitleResolver {
-    fn resolve(&self, _url: &str) -> Option<String> {
-        None
     }
 }
 
@@ -139,10 +124,5 @@ mod tests {
     fn extract_title_with_uppercase_tag() {
         let html = "<TITLE>Upper</TITLE>";
         assert_eq!(extract_title(html), Some("Upper".to_string()));
-    }
-
-    #[test]
-    fn offline_resolver_never_resolves() {
-        assert_eq!(OfflineTitleResolver.resolve("https://example.com"), None);
     }
 }

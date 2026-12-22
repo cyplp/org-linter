@@ -4,12 +4,15 @@ use std::fmt::Display;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process;
+use std::sync::Arc;
+use std::time::Duration;
 
 use org_linter::{
     config::{discover, Config, ConfigError},
     linter::{add_noqa_to_file, check_file, fix_file, FileError, LintOptions},
     output::QuietWhenClosed,
-    rules::{all_rules, RuleSettings},
+    rules::{all_rules, OfflineTitleResolver, RuleSettings, TitleResolver},
+    title_resolver::{HttpTitleResolver, DEFAULT_TITLE_TIMEOUT},
     walker::collect_org_files,
 };
 
@@ -219,17 +222,28 @@ fn load_config(explicit_path: Option<&Path>) -> Result<Config, ConfigError> {
 }
 
 /// Command-line options complete the configuration file: ignored rules add
-/// up, and `--no-network` applies on top of the file's settings.
+/// up.
 fn lint_options(cli: &Cli, config: &Config) -> LintOptions {
-    let base_settings = RuleSettings {
-        is_offline: cli.no_network,
-        ..RuleSettings::default()
-    };
     LintOptions {
         selected: cli.select.clone(),
         ignored: config.ignore.iter().chain(&cli.ignore).cloned().collect(),
-        settings: config.apply_to(base_settings),
+        settings: config.apply_to(RuleSettings::default()),
+        title_resolver: title_resolver(cli, config),
     }
+}
+
+/// The network access of the run, chosen here only: the rules do not know
+/// where the titles come from.
+fn title_resolver(cli: &Cli, config: &Config) -> Arc<dyn TitleResolver> {
+    if cli.no_network {
+        return Arc::new(OfflineTitleResolver);
+    }
+
+    let timeout = config
+        .bare_url
+        .timeout_secs
+        .map_or(DEFAULT_TITLE_TIMEOUT, Duration::from_secs);
+    Arc::new(HttpTitleResolver::new(timeout))
 }
 
 fn run_check(
@@ -352,7 +366,7 @@ fn print_org_stats_table(counts: &HashMap<String, usize>, out: &mut impl Write) 
 fn print_rules(out: &mut impl Write) -> io::Result<()> {
     writeln!(out, "{:<8} Description", "ID")?;
     writeln!(out, "{}", "-".repeat(60))?;
-    for rule in all_rules(&RuleSettings::default()) {
+    for rule in all_rules(&RuleSettings::default(), Arc::new(OfflineTitleResolver)) {
         writeln!(out, "{:<8} {}", rule.id(), rule.description())?;
     }
     Ok(())

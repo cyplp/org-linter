@@ -1,12 +1,6 @@
-use std::time::Duration;
+use std::sync::Arc;
 
-use crate::{
-    document::Document,
-    line_kind::LineKind,
-    noqa::NoqaMap,
-    title_resolver::{HttpTitleResolver, OfflineTitleResolver, DEFAULT_TITLE_TIMEOUT},
-    violation::Violation,
-};
+use crate::{document::Document, line_kind::LineKind, noqa::NoqaMap, violation::Violation};
 
 /// Every lint rule implements this trait (SRP + OCP).
 pub trait Rule: Send + Sync {
@@ -107,7 +101,7 @@ mod subtree_parent;
 mod table_format;
 mod trailing_spaces;
 
-pub use bare_url::{BareUrl, TitleResolver};
+pub use bare_url::{BareUrl, OfflineTitleResolver, TitleResolver};
 pub use file_ends_newline::FileEndsNewline;
 pub use first_line_heading::FirstLineHeading;
 pub use hard_tabs::HardTabs;
@@ -125,8 +119,6 @@ pub use trailing_spaces::TrailingSpaces;
 /// configuration file.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RuleSettings {
-    /// Fix bare URLs without fetching page titles (ORG013).
-    pub is_offline: bool,
     /// Columns between tab stops, to replace tabs (ORG003).
     pub tab_width: usize,
     /// Consecutive blank lines allowed (ORG004).
@@ -135,34 +127,25 @@ pub struct RuleSettings {
     pub max_line_length: usize,
     /// Measure links by their description in tables (ORG012).
     pub has_descriptive_links: bool,
-    /// How long to wait for a page title (ORG013).
-    pub title_timeout: Duration,
 }
 
 impl Default for RuleSettings {
     /// The defaults stay those of the rules themselves.
     fn default() -> Self {
         Self {
-            is_offline: false,
             tab_width: HardTabs::default().tab_width,
             max_blank_lines: MultipleBlankLines::default().max,
             max_line_length: LineLength::default().max_len,
             has_descriptive_links: TableFormat::default().has_descriptive_links,
-            title_timeout: DEFAULT_TITLE_TIMEOUT,
         }
     }
 }
 
-fn title_resolver(settings: &RuleSettings) -> Box<dyn TitleResolver> {
-    if settings.is_offline {
-        Box::new(OfflineTitleResolver)
-    } else {
-        Box::new(HttpTitleResolver::new(settings.title_timeout))
-    }
-}
-
 /// Build the ordered list of all rules, the single rule registry.
-pub fn all_rules(settings: &RuleSettings) -> Vec<Box<dyn Rule>> {
+///
+/// `resolver` gives ORG013 the titles of the pages it links: whether they
+/// come from the network is the choice of the caller.
+pub fn all_rules(settings: &RuleSettings, resolver: Arc<dyn TitleResolver>) -> Vec<Box<dyn Rule>> {
     vec![
         Box::new(HeadingIncrement),
         Box::new(TrailingSpaces),
@@ -184,7 +167,7 @@ pub fn all_rules(settings: &RuleSettings) -> Vec<Box<dyn Rule>> {
         Box::new(TableFormat {
             has_descriptive_links: settings.has_descriptive_links,
         }),
-        Box::new(BareUrl::new(title_resolver(settings))),
+        Box::new(BareUrl::new(resolver)),
     ]
 }
 
@@ -263,17 +246,17 @@ mod tests {
         ),
     ];
 
+    fn offline_rules() -> Vec<Box<dyn Rule>> {
+        all_rules(&RuleSettings::default(), Arc::new(OfflineTitleResolver))
+    }
+
     fn clean_document(content: &str) -> Document {
         Document::from_content(PathBuf::from("test.org"), content.to_string())
     }
 
     #[test]
     fn clean_documents_have_no_violation() {
-        let settings = RuleSettings {
-            is_offline: true,
-            ..RuleSettings::default()
-        };
-        let violations: Vec<Violation> = all_rules(&settings)
+        let violations: Vec<Violation> = offline_rules()
             .iter()
             .flat_map(|rule| {
                 CLEAN_DOCUMENTS
@@ -306,11 +289,7 @@ mod tests {
     }
 
     fn offline_fixable_rules() -> Vec<Box<dyn Rule>> {
-        let settings = RuleSettings {
-            is_offline: true,
-            ..RuleSettings::default()
-        };
-        all_rules(&settings)
+        offline_rules()
             .into_iter()
             .filter(|rule| rule.as_fixable().is_some())
             .collect()
@@ -366,7 +345,7 @@ mod tests {
 
     #[test]
     fn fix_order_puts_content_before_layout() {
-        let rules = all_rules(&RuleSettings::default());
+        let rules = offline_rules();
         let fix_order: Vec<&str> = fixables_in_stage_order(&rules)
             .iter()
             .map(|fixable| fixable.id())
@@ -400,7 +379,7 @@ mod tests {
 
     #[test]
     fn fixable_rules_expose_their_fix() {
-        let fixable_ids: Vec<String> = all_rules(&RuleSettings::default())
+        let fixable_ids: Vec<String> = offline_rules()
             .iter()
             .filter(|rule| rule.as_fixable().is_some())
             .map(|rule| rule.id().to_string())

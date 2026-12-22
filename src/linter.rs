@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io::{self, Write};
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::{
     document::Document,
@@ -9,21 +10,39 @@ use crate::{
     line_kind::element_starts,
     noqa::{is_next_line_directive, NoqaMap, FILE_DIRECTIVE, NEXT_LINE_DIRECTIVE},
     plain_list::{indent_width, item_content_indent, previous_items},
-    rules::{all_rules, fix_all, Rule, RuleSettings},
+    rules::{all_rules, fix_all, OfflineTitleResolver, Rule, RuleSettings, TitleResolver},
     violation::Violation,
 };
 
 /// Which rules run on a file, and how they behave.
-#[derive(Debug, Default, Clone)]
+#[derive(Clone)]
 pub struct LintOptions {
     /// Rule IDs to run; empty means every rule.
     pub selected: Vec<String>,
     /// Rule IDs never run, even when selected.
     pub ignored: Vec<String>,
     pub settings: RuleSettings,
+    /// Where ORG013 gets the page titles, shared by every file of the run.
+    pub title_resolver: Arc<dyn TitleResolver>,
+}
+
+impl Default for LintOptions {
+    /// Every rule with its defaults, without network access.
+    fn default() -> Self {
+        Self {
+            selected: vec![],
+            ignored: vec![],
+            settings: RuleSettings::default(),
+            title_resolver: Arc::new(OfflineTitleResolver),
+        }
+    }
 }
 
 impl LintOptions {
+    fn all_rules(&self) -> Vec<Box<dyn Rule>> {
+        all_rules(&self.settings, Arc::clone(&self.title_resolver))
+    }
+
     fn is_rule_enabled(&self, rule_id: &str) -> bool {
         let is_selected = self.selected.is_empty()
             || self
@@ -37,7 +56,8 @@ impl LintOptions {
     /// Selected or ignored IDs that match no rule, most likely typos: running
     /// anyway would silently skip the rule the user meant.
     pub fn unknown_rule_ids(&self) -> Vec<String> {
-        let known_ids: Vec<String> = all_rules(&self.settings)
+        let known_ids: Vec<String> = self
+            .all_rules()
             .iter()
             .map(|rule| rule.id().to_string())
             .collect();
@@ -55,7 +75,7 @@ impl LintOptions {
 
     /// Explicitly selected rules that `--fix` cannot repair.
     pub fn selected_unfixable_rule_ids(&self) -> Vec<String> {
-        all_rules(&self.settings)
+        self.all_rules()
             .iter()
             .filter(|rule| rule.as_fixable().is_none())
             .map(|rule| rule.id().to_string())
@@ -64,7 +84,7 @@ impl LintOptions {
     }
 
     fn enabled_rules(&self) -> Vec<Box<dyn Rule>> {
-        all_rules(&self.settings)
+        self.all_rules()
             .into_iter()
             .filter(|rule| self.is_rule_enabled(rule.id()))
             .collect()

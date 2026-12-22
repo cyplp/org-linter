@@ -278,6 +278,8 @@ cargo run -- --check path/to/file.org
 - `src/inline_markup.rs`: finds links, code, LaTeX... inside a line.
 - `src/noqa.rs`: parses `# noqa` comments.
 - `src/plain_list.rs`: finds the items of each plain list.
+- `src/title_resolver.rs`: fetches page titles over HTTP. Only `main.rs` knows
+  it: rules get it through the `TitleResolver` trait.
 - `src/document.rs`: in-memory representation of a file.
 - `src/rules/`: one module per rule, each with its own tests.
 

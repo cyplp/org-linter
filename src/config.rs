@@ -21,7 +21,6 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use serde::Deserialize;
 
@@ -128,7 +127,7 @@ impl Config {
         })
     }
 
-    /// Settings overridden by what this configuration sets.
+    /// Rule settings overridden by what this configuration sets.
     pub fn apply_to(&self, settings: RuleSettings) -> RuleSettings {
         RuleSettings {
             tab_width: self.hard_tabs.tab_width.unwrap_or(settings.tab_width),
@@ -144,11 +143,6 @@ impl Config {
                 .table_format
                 .descriptive_links
                 .unwrap_or(settings.has_descriptive_links),
-            title_timeout: self
-                .bare_url
-                .timeout_secs
-                .map_or(settings.title_timeout, Duration::from_secs),
-            ..settings
         }
     }
 }

@@ -5,8 +5,7 @@ use crate::{
 };
 use std::collections::HashMap;
 use std::ops::Range;
-
-use crate::title_resolver::HttpTitleResolver;
+use std::sync::Arc;
 
 const URL_SCHEMES: [&str; 2] = ["http://", "https://"];
 
@@ -247,12 +246,21 @@ pub trait TitleResolver: Send + Sync {
     fn resolve(&self, url: &str) -> Option<String>;
 }
 
+/// Never touches the network: links get the domain as description.
+pub struct OfflineTitleResolver;
+
+impl TitleResolver for OfflineTitleResolver {
+    fn resolve(&self, _url: &str) -> Option<String> {
+        None
+    }
+}
+
 pub struct BareUrl {
-    resolver: Box<dyn TitleResolver>,
+    resolver: Arc<dyn TitleResolver>,
 }
 
 impl BareUrl {
-    pub fn new(resolver: Box<dyn TitleResolver>) -> Self {
+    pub fn new(resolver: Arc<dyn TitleResolver>) -> Self {
         Self { resolver }
     }
 
@@ -284,12 +292,6 @@ impl BareUrl {
 
         result.push_str(&line[copied_until..]);
         result
-    }
-}
-
-impl Default for BareUrl {
-    fn default() -> Self {
-        Self::new(Box::new(HttpTitleResolver::default()))
     }
 }
 
@@ -371,6 +373,10 @@ mod tests {
     }
 
     /// Resolver answering the same title for every URL, without network.
+    fn offline_rule() -> BareUrl {
+        BareUrl::new(Arc::new(OfflineTitleResolver))
+    }
+
     struct FixedTitle(Option<&'static str>);
 
     impl TitleResolver for FixedTitle {
@@ -387,7 +393,7 @@ mod tests {
             "Read \\url{https://a.org/a} and \\href{https://a.org}{b}.\n",
         );
         let mut document = doc(content);
-        let rule = BareUrl::new(Box::new(FixedTitle(None)));
+        let rule = offline_rule();
 
         let violations = rule.check(&document);
         let fix_count = rule.fix(&mut document, &NoqaMap::default());
@@ -400,21 +406,21 @@ mod tests {
 
     fn fixed_with_title(src: &str, title: Option<&'static str>) -> Vec<String> {
         let mut document = doc(src);
-        BareUrl::new(Box::new(FixedTitle(title))).fix(&mut document, &NoqaMap::default());
+        BareUrl::new(Arc::new(FixedTitle(title))).fix(&mut document, &NoqaMap::default());
         document.lines
     }
 
     #[test]
     fn no_violations_when_all_linked() {
         let document = doc("See [[https://example.com][Example]] for details.\n");
-        assert_eq!(BareUrl::default().check(&document), vec![]);
+        assert_eq!(offline_rule().check(&document), vec![]);
     }
 
     #[test]
     fn bare_http_detected() {
         let document = doc("Visit http://example.com today.\n");
         assert_eq!(
-            BareUrl::default().check(&document),
+            offline_rule().check(&document),
             vec![Violation::new("ORG013", 1, "Bare URL: http://example.com")]
         );
     }
@@ -423,7 +429,7 @@ mod tests {
     fn bare_https_detected() {
         let document = doc("See https://example.com for more.\n");
         assert_eq!(
-            BareUrl::default().check(&document),
+            offline_rule().check(&document),
             vec![Violation::new("ORG013", 1, "Bare URL: https://example.com")]
         );
     }
@@ -435,19 +441,19 @@ mod tests {
             Violation::new("ORG013", 1, "Bare URL: https://a.com"),
             Violation::new("ORG013", 1, "Bare URL: https://b.com"),
         ];
-        assert_eq!(BareUrl::default().check(&document), expected);
+        assert_eq!(offline_rule().check(&document), expected);
     }
 
     #[test]
     fn linked_url_not_detected() {
         let document = doc("[[https://example.com][Example site]]\n");
-        assert_eq!(BareUrl::default().check(&document), vec![]);
+        assert_eq!(offline_rule().check(&document), vec![]);
     }
 
     #[test]
     fn url_only_link_not_detected() {
         let document = doc("[[https://example.com]]\n");
-        assert_eq!(BareUrl::default().check(&document), vec![]);
+        assert_eq!(offline_rule().check(&document), vec![]);
     }
 
     #[test]
@@ -478,7 +484,7 @@ mod tests {
                    #+TITLE: Notes on https://example.com\n\
                    * H\n:PROPERTIES:\n:ROAM_REFS: https://example.com/paper\n:END:\n";
 
-        let violations = BareUrl::default().check(&doc(src));
+        let violations = offline_rule().check(&doc(src));
         let fixed_lines = fixed_with_title(src, Some("Title"));
 
         assert_eq!((violations, fixed_lines), (vec![], doc(src).lines));
@@ -488,7 +494,7 @@ mod tests {
     fn caption_is_org_text() {
         let src = "#+caption[Short]: Source: https://example.com/fig\n| a |\n";
 
-        let violations = BareUrl::default().check(&doc(src));
+        let violations = offline_rule().check(&doc(src));
         let fixed_lines = fixed_with_title(src, Some("Figure"));
 
         let expected_lines = vec![
@@ -511,26 +517,26 @@ mod tests {
     #[test]
     fn url_in_code_block_not_detected() {
         let document = doc("#+BEGIN_SRC rust\nhttps://example.com\n#+END_SRC\n");
-        assert_eq!(BareUrl::default().check(&document), vec![]);
+        assert_eq!(offline_rule().check(&document), vec![]);
     }
 
     #[test]
     fn url_in_example_block_not_detected() {
         let document = doc("#+BEGIN_EXAMPLE\nhttps://example.com\n#+END_EXAMPLE\n");
-        assert_eq!(BareUrl::default().check(&document), vec![]);
+        assert_eq!(offline_rule().check(&document), vec![]);
     }
 
     #[test]
     fn url_outside_code_block_detected() {
         let document = doc("https://example.com\n#+BEGIN_SRC rust\n#+END_SRC\n");
         assert_eq!(
-            BareUrl::default().check(&document),
+            offline_rule().check(&document),
             vec![Violation::new("ORG013", 1, "Bare URL: https://example.com")]
         );
     }
 
     fn bare_urls(src: &str) -> Vec<Violation> {
-        BareUrl::default().check(&doc(src))
+        offline_rule().check(&doc(src))
     }
 
     fn bare_url_violation(url: &str) -> Violation {
@@ -696,10 +702,7 @@ mod tests {
         let content = "See <https://d.com> and =https://c.com=.\n";
         let mut document = doc(content);
 
-        assert_eq!(
-            BareUrl::default().fix(&mut document, &NoqaMap::default()),
-            0
-        );
+        assert_eq!(offline_rule().fix(&mut document, &NoqaMap::default()), 0);
         assert_eq!(document.content(), content);
     }
 

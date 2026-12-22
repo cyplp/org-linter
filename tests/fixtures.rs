@@ -2,7 +2,7 @@
 //! people keep: an org-roam note, an agenda, a literate configuration...
 //!
 //! Each `<name>.org` comes with `<name>.check`, what the command prints for
-//! it, and `<name>.fixed`, what `--fix --no-network` makes of it.
+//! it, and `<name>.fixed`, what `--fix` makes of it.
 
 use std::fs;
 use std::path::{Path, PathBuf};

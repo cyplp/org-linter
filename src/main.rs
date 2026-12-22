@@ -113,9 +113,10 @@ struct Cli {
     #[arg(long)]
     list_rules: bool,
 
-    /// With --fix, do not fetch page titles for bare URLs (ORG013): use the domain
+    /// With --fix, describe the links made from bare URLs (ORG013) by the title
+    /// of their page, fetched over the network, instead of their domain
     #[arg(long, requires = "fix")]
-    no_network: bool,
+    fetch_titles: bool,
 }
 
 fn main() {
@@ -256,8 +257,12 @@ fn lint_options(cli: &Cli, config: &Config) -> LintOptions {
 
 /// The network access of the run, chosen here only: the rules do not know
 /// where the titles come from.
+///
+/// Fetching a page tells its host, or a private network, what is in the notes.
+/// Only an option of the command line allows it: a configuration file may come
+/// with a project that the user has just downloaded.
 fn title_resolver(cli: &Cli, config: &Config) -> Arc<dyn TitleResolver> {
-    if cli.no_network {
+    if !cli.fetch_titles {
         return Arc::new(OfflineTitleResolver);
     }
 

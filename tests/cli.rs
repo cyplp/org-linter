@@ -1,6 +1,9 @@
 use std::fs;
+use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
+use std::thread;
 
 use tempfile::TempDir;
 
@@ -94,29 +97,75 @@ fn add_noqa_makes_check_pass_and_is_idempotent() {
 }
 
 #[test]
-fn fix_without_network_links_urls_with_domain() {
-    let dir = TempDir::new().unwrap();
-    let file_path = dir.path().join("notes.org");
-    fs::write(&file_path, "* H\n\nSee https://example.com/page.\n").unwrap();
+fn fix_does_not_use_the_network_by_default() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let host = listener.local_addr().unwrap();
+    let url = format!("http://{host}/page");
 
-    let output = run_linter(&[
-        "--fix",
-        "--no-network",
-        "--select",
-        "ORG013",
-        file_path.to_str().unwrap(),
-    ]);
+    let content = fix_bare_url(&url, &[]);
 
-    assert_eq!(output.status.code(), Some(0));
+    // A connection would wait here, even if nothing ever accepted it.
+    listener.set_nonblocking(true).unwrap();
+    let connection_error = listener.accept().map(|_| ()).map_err(|err| err.kind());
     assert_eq!(
-        fs::read_to_string(&file_path).unwrap(),
-        "* H\n\nSee [[https://example.com/page][example.com]].\n"
+        (content, connection_error),
+        (
+            format!("* H\n\nSee [[{url}][{host}]].\n"),
+            Err(ErrorKind::WouldBlock)
+        )
     );
 }
 
 #[test]
-fn no_network_requires_fix() {
-    let output = run_linter(&["--no-network", "notes.org"]);
+fn fetch_titles_describes_links_by_the_title_of_their_page() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/page", listener.local_addr().unwrap());
+    // Not joined: it would wait forever if the linter did not connect.
+    thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        // The request is read first: closing with unread data resets the
+        // connection.
+        let request_lines = BufReader::new(stream.try_clone().unwrap()).lines();
+        request_lines
+            .map_while(Result::ok)
+            .take_while(|line| !line.is_empty())
+            .for_each(drop);
+
+        let body = "<title>My page</title>";
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+    });
+
+    let content = fix_bare_url(&url, &["--fetch-titles"]);
+
+    assert_eq!(content, format!("* H\n\nSee [[{url}][My page]].\n"));
+}
+
+/// Content of a file holding `url` once fixed with `options`.
+fn fix_bare_url(url: &str, options: &[&str]) -> String {
+    let dir = TempDir::new().unwrap();
+    let file_path = dir.path().join("notes.org");
+    fs::write(&file_path, format!("* H\n\nSee {url}.\n")).unwrap();
+
+    Command::new(env!("CARGO_BIN_EXE_org-linter"))
+        .current_dir(dir.path())
+        // Local URLs must be reached directly, whatever proxy the system has.
+        .env("NO_PROXY", "127.0.0.1")
+        .args(["--fix", "--select", "ORG013", "notes.org"])
+        .args(options)
+        .output()
+        .unwrap();
+
+    fs::read_to_string(&file_path).unwrap()
+}
+
+#[test]
+fn fetch_titles_requires_fix() {
+    let output = run_linter(&["--fetch-titles", "notes.org"]);
 
     assert_eq!(output.status.code(), Some(2));
 }

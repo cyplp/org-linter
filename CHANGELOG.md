@@ -21,6 +21,8 @@ These changes may break scripts, or a CI job that used to pass:
 - `--fix` reports the violations that remain, and exits with status `1` if there
   are any.
 - A file named on the command line is linted whatever its extension.
+- `--fix` no longer uses the network. It describes the links made from bare URLs
+  (ORG013) by their domain, unless `--fetch-titles` is given.
 - `--add-noqa` writes `# noqa-next-line:` comments above the text instead of
   `# noqa:` at the end of lines, which Org exports as text. It skips violations
   that are already silenced. The `# noqa:` comments of 0.1.0 still work.
@@ -42,7 +44,6 @@ These changes may break scripts, or a CI job that used to pass:
 - Configuration file `.org-linter.toml`, and `--config` to use another one: ignored
   rules, excluded paths and rule settings.
 - `--ignore` to skip rules.
-- `--no-network` to fix bare URLs without fetching the titles of their pages.
 - `# noqa-next-line:` comments, which cover a whole table, block or drawer.
 
 ### Fixed

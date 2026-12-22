@@ -57,7 +57,7 @@ behind them.
 | `--ignore <IDS>`     | Never process these rule IDs, comma-separated                     |
 | `--config <PATH>`    | Use this configuration file (see [Configuration](#configuration)) |
 | `--list-rules`       | List every rule with its description                              |
-| `--no-network`       | With `--fix`, do not fetch page titles for bare URLs (ORG013)     |
+| `--fetch-titles`     | With `--fix`, describe bare URLs by the title of their page       |
 | `-h`, `--help`       | Print help                                                        |
 | `-V`, `--version`    | Print version                                                     |
 
@@ -109,7 +109,7 @@ max_line_length = 100   # default: 120
 descriptive_links = false   # default: true, like org-link-descriptive
 
 [ORG013]
-timeout_secs = 5        # default: 3, to fetch page titles with --fix
+timeout_secs = 5        # default: 3, for each page with --fetch-titles
 ```
 
 `exclude` takes glob patterns, close to those of `.gitignore`. A pattern
@@ -230,14 +230,17 @@ org-roam note. Only `#+CAPTION` is checked: `#+TITLE` is Org text too,
 but exporters also copy it as written into metadata, such as the HTML
 `<title>`, where a link would show its brackets.
 
-When fixing it, org-linter fetches each bare URL (3-second timeout) to use the
-page `<title>` as the link description. If the page cannot be fetched, the
-domain name is used instead. Pass `--no-network` to never fetch anything and
-always use the domain:
+`--fix` describes the link it makes from a bare URL by its domain, without using
+the network. With `--fetch-titles`, it fetches each page (3-second timeout) to
+use its `<title>` instead, and falls back to the domain:
 
 ```bash
-org-linter --fix --no-network notes.org
+org-linter --fix --fetch-titles notes.org
 ```
+
+This tells the hosts of these pages that you noted them, and also sends requests
+to the private addresses your notes may hold. The configuration file cannot
+enable it, since it may come with a project you have downloaded.
 
 ### org-roam notes
 
@@ -311,14 +314,14 @@ cargo run -- --check path/to/file.org
 
 `tests/fixtures/` holds Org files like those people keep. Next to each
 `<name>.org`, `<name>.check` is the expected report and `<name>.fixed` the
-result of `--fix --no-network`. After a change of behavior, write them again and
+result of `--fix`. After a change of behavior, write them again and
 review the diff:
 
 ```bash
 cd tests/fixtures
 cargo run -- --config empty.toml agenda.org > agenda.check
 cp agenda.org /tmp/agenda.org
-cargo run -- --config empty.toml --fix --no-network /tmp/agenda.org
+cargo run -- --config empty.toml --fix /tmp/agenda.org
 cp /tmp/agenda.org agenda.fixed
 ```
 

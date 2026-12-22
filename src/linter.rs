@@ -21,9 +21,12 @@ use crate::{
 /// Which rules run on a file, and how they behave.
 #[derive(Clone)]
 pub struct LintOptions {
-    /// Rule IDs to run; empty means every rule.
+    /// Rule IDs to run, and no other; empty means the rules enabled by default
+    /// and those of `enabled`.
     pub selected: Vec<String>,
-    /// Rule IDs never run, even when selected.
+    /// Rule IDs to run besides those enabled by default.
+    pub enabled: Vec<String>,
+    /// Rule IDs never run, even when selected or enabled.
     pub ignored: Vec<String>,
     pub settings: RuleSettings,
     /// Where ORG013 gets the page titles, shared by every file of the run.
@@ -31,10 +34,11 @@ pub struct LintOptions {
 }
 
 impl Default for LintOptions {
-    /// Every rule with its defaults, without network access.
+    /// The rules enabled by default, with their defaults, without network access.
     fn default() -> Self {
         Self {
             selected: vec![],
+            enabled: vec![],
             ignored: vec![],
             settings: RuleSettings::default(),
             title_resolver: Arc::new(OfflineTitleResolver),
@@ -56,17 +60,17 @@ impl LintOptions {
         all_rules(&self.settings, ports)
     }
 
-    fn is_rule_enabled(&self, rule_id: &str) -> bool {
-        let is_selected = self.selected.is_empty()
-            || self
-                .selected
-                .iter()
-                .any(|selected_id| selected_id == rule_id);
-        let is_ignored = self.ignored.iter().any(|ignored_id| ignored_id == rule_id);
-        is_selected && !is_ignored
+    fn is_rule_enabled(&self, rule: &dyn Rule) -> bool {
+        let has_rule = |rule_ids: &[String]| rule_ids.iter().any(|rule_id| rule_id == rule.id());
+        let is_wanted = if self.selected.is_empty() {
+            rule.is_enabled_by_default() || has_rule(&self.enabled)
+        } else {
+            has_rule(&self.selected)
+        };
+        is_wanted && !has_rule(&self.ignored)
     }
 
-    /// Selected or ignored IDs that match no rule, most likely typos: running
+    /// Selected, enabled or ignored IDs that match no rule, most likely typos: running
     /// anyway would silently skip the rule the user meant.
     pub fn unknown_rule_ids(&self) -> Vec<String> {
         let known_ids: Vec<String> = self
@@ -77,6 +81,7 @@ impl LintOptions {
         let mut unknown_ids: Vec<String> = self
             .selected
             .iter()
+            .chain(&self.enabled)
             .chain(&self.ignored)
             .filter(|rule_id| !known_ids.contains(rule_id))
             .cloned()
@@ -100,7 +105,7 @@ impl LintOptions {
     fn enabled_rules(&self, path: &Path) -> Vec<Box<dyn Rule>> {
         self.all_rules_with(Arc::new(DiskFileLocator::for_document(path)))
             .into_iter()
-            .filter(|rule| self.is_rule_enabled(rule.id()))
+            .filter(|rule| self.is_rule_enabled(rule.as_ref()))
             .collect()
     }
 }
@@ -151,8 +156,8 @@ fn active_violations(path: &Path, doc: &Document, options: &LintOptions) -> Vec<
         .collect()
 }
 
-/// Run selected rules on a single file and return violations (noqa-filtered).
-/// Pass an empty slice to run all rules.
+/// Run the rules that `options` asks for on a single file, and return the
+/// violations that no `# noqa` silences.
 pub fn check_file(path: &Path, options: &LintOptions) -> Result<LintResult, FileError> {
     let doc = Document::from_path(path).map_err(FileError::Read)?;
     let mut violations = active_violations(path, &doc, options);
@@ -170,7 +175,11 @@ pub fn check_file(path: &Path, options: &LintOptions) -> Result<LintResult, File
 ///
 /// A file that cannot be read is skipped: fixing it reports the error.
 pub fn prefetch_titles(paths: &[PathBuf], options: &LintOptions) {
-    if !options.is_rule_enabled(BARE_URL_ID) {
+    let needs_titles = options
+        .all_rules()
+        .iter()
+        .any(|rule| rule.id() == BARE_URL_ID && options.is_rule_enabled(rule.as_ref()));
+    if !needs_titles {
         return;
     }
 
@@ -388,14 +397,75 @@ mod tests {
         assert_eq!(enabled_ids, vec!["ORG003"]);
     }
 
+    /// Rule about a matter of taste.
+    struct OptInRule;
+
+    impl Rule for OptInRule {
+        fn id(&self) -> &str {
+            "TASTE"
+        }
+        fn description(&self) -> &str {
+            "Opt-in rule"
+        }
+        fn check(&self, _doc: &Document) -> Vec<Violation> {
+            vec![]
+        }
+        fn is_enabled_by_default(&self) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn opt_in_rule_runs_only_when_asked_for() {
+        let is_run = |selected: &[&str], enabled: &[&str], ignored: &[&str]| {
+            let [selected, enabled, ignored] = [selected, enabled, ignored]
+                .map(|rule_ids| rule_ids.iter().map(ToString::to_string).collect());
+            let options = LintOptions {
+                selected,
+                enabled,
+                ignored,
+                ..LintOptions::default()
+            };
+            options.is_rule_enabled(&OptInRule)
+        };
+
+        let when_asked_for = [is_run(&[], &["TASTE"], &[]), is_run(&["TASTE"], &[], &[])];
+        let otherwise = [
+            is_run(&[], &[], &[]),
+            is_run(&[], &["ORG002"], &[]),
+            is_run(&["ORG002"], &["TASTE"], &[]),
+            is_run(&[], &["TASTE"], &["TASTE"]),
+            is_run(&["TASTE"], &[], &["TASTE"]),
+        ];
+
+        assert_eq!((when_asked_for, otherwise), ([true; 2], [false; 5]));
+    }
+
+    #[test]
+    fn enabling_a_rule_keeps_the_default_ones() {
+        let options = LintOptions {
+            enabled: vec!["ORG002".to_string()],
+            ..LintOptions::default()
+        };
+        let enabled_ids = |options: &LintOptions| -> Vec<String> {
+            options
+                .enabled_rules(Path::new("notes.org"))
+                .iter()
+                .map(|rule| rule.id().to_string())
+                .collect()
+        };
+        assert_eq!(enabled_ids(&options), enabled_ids(&LintOptions::default()));
+    }
+
     #[test]
     fn unknown_rule_ids_lists_typos_once() {
         let options = LintOptions {
             selected: vec!["ORG005".to_string(), "ORG05".to_string()],
+            enabled: vec!["ORG5".to_string()],
             ignored: vec!["org007".to_string(), "ORG05".to_string()],
             ..LintOptions::default()
         };
-        assert_eq!(options.unknown_rule_ids(), vec!["ORG05", "org007"]);
+        assert_eq!(options.unknown_rule_ids(), vec!["ORG05", "ORG5", "org007"]);
     }
 
     #[test]

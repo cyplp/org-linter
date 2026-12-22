@@ -53,10 +53,10 @@ behind them.
 | `--fix`              | Fix violations in place, then report like `--check` what remains  |
 | `--add-noqa`         | Add `# noqa` comments that silence the violations                 |
 | `--stats`            | Print an Org table of violation counts per rule                   |
-| `--select <IDS>`     | Only process these rule IDs, comma-separated (default: all rules) |
+| `--select <IDS>`     | Only process these rule IDs, comma-separated                      |
 | `--ignore <IDS>`     | Never process these rule IDs, comma-separated                     |
 | `--config <PATH>`    | Use this configuration file (see [Configuration](#configuration)) |
-| `--list-rules`       | List every rule with its description                              |
+| `--list-rules`       | List every rule, and tell which are disabled by default           |
 | `--fetch-titles`     | With `--fix`, describe bare URLs by the title of their page       |
 | `-h`, `--help`       | Print help                                                        |
 | `-V`, `--version`    | Print version                                                     |
@@ -89,7 +89,11 @@ closest parent directory that has one. `--config <PATH>` uses another file.
 Every setting is optional:
 
 ```toml
-# Rules never run (the --ignore option adds to this list)
+# Rules run besides those enabled by default (--list-rules tells which are not).
+# With --select, only the rules it names run.
+enable = []
+
+# Rules never run, even if enabled (the --ignore option adds to this list)
 ignore = ["ORG007"]
 
 # Paths skipped when walking directories
@@ -434,7 +438,9 @@ themselves from `Rule::as_fixable`.
    relevant), with its tests built on `Document::from_content()`.
 2. If fixable, implement `as_fixable` in its `Rule` impl to return
    `Some(self)`, and choose when the fix runs with `Fixable::stage`.
-3. Register it in `text_rules()` in `src/rules/mod.rs`, which `all_rules()`
+3. For a matter of taste, return `false` from `Rule::is_enabled_by_default`: an
+   update must not break the CI of a project over a style it did not choose.
+4. Register it in `text_rules()` in `src/rules/mod.rs`, which `all_rules()`
    completes with ORG014.
 
 ## License

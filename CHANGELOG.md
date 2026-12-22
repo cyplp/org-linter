@@ -27,10 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
 - ORG025 reports the source blocks without language.
 - ORG026 reports the headings without title, such as `* TODO :home:`.
 - ORG027 reports the headings that have the same title and the same parent.
+- A rule may be disabled by default: `enable` in the configuration, or `--select`,
+  runs it, and `--list-rules` tells which ones are.
 
 ### Changed
 
 - Library: `all_rules` takes `RulePorts` instead of a title resolver.
+- Library: `LintOptions` has a new field, `enabled`, and `Config`, `enable`.
 
 ### Fixed
 

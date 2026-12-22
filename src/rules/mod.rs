@@ -8,6 +8,14 @@ pub trait Rule: Send + Sync {
     fn description(&self) -> &str;
     fn check(&self, doc: &Document) -> Vec<Violation>;
 
+    /// Whether the rule runs without being asked for.
+    ///
+    /// Matters of taste are opt-in: an update must not break the CI of a
+    /// project over a style it did not choose.
+    fn is_enabled_by_default(&self) -> bool {
+        true
+    }
+
     /// The fixing capability of the rule, if it has one.
     ///
     /// Lets a single registry hold every rule: callers ask each rule whether

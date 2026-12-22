@@ -1,6 +1,7 @@
 //! The `.org-linter.toml` configuration file.
 //!
 //! ```toml
+//! enable = ["ORG002"]
 //! ignore = ["ORG007"]
 //! exclude = ["archive/**"]
 //!
@@ -34,6 +35,9 @@ pub const CONFIG_FILE_NAME: &str = ".org-linter.toml";
 #[derive(Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    /// Rule IDs run besides those enabled by default.
+    #[serde(default)]
+    pub enable: Vec<String>,
     /// Rule IDs never run.
     #[serde(default)]
     pub ignore: Vec<String>,
@@ -192,12 +196,13 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let path = write_config(
             dir.path(),
-            "ignore = [\"ORG007\"]\nexclude = [\"archive/**\"]\n[ORG003]\ntab_width = 4\n[ORG004]\nmax_blank_lines = 2\n\
+            "enable = [\"ORG002\"]\nignore = [\"ORG007\"]\nexclude = [\"archive/**\"]\n[ORG003]\ntab_width = 4\n[ORG004]\nmax_blank_lines = 2\n\
              [ORG005]\nmax_line_length = 100\n[ORG012]\ndescriptive_links = false\n\
              [ORG013]\ntimeout_secs = 5\n",
         );
 
         let expected = Config {
+            enable: vec!["ORG002".to_string()],
             ignore: vec!["ORG007".to_string()],
             exclude: vec!["archive/**".to_string()],
             hard_tabs: HardTabsConfig { tab_width: Some(4) },

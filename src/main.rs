@@ -12,7 +12,7 @@ use org_linter::{
     exclusion::ExcludedPaths,
     linter::{add_noqa_to_file, check_file, fix_file, prefetch_titles, FileError, LintOptions},
     output::QuietWhenClosed,
-    rules::{all_rules, OfflineTitleResolver, RulePorts, RuleSettings, TitleResolver},
+    rules::{all_rules, OfflineTitleResolver, Rule, RulePorts, RuleSettings, TitleResolver},
     title_resolver::{HttpTitleResolver, DEFAULT_TITLE_TIMEOUT},
     violation::Violation,
     walker::collect_org_files,
@@ -97,7 +97,7 @@ struct Cli {
     #[arg(long, conflicts_with_all = ["check", "fix", "add_noqa"])]
     stats: bool,
 
-    /// Only process these rule IDs, comma-separated (default: all rules)
+    /// Only process these rule IDs, comma-separated (default: those enabled by default or by the config)
     #[arg(long, value_delimiter = ',')]
     select: Vec<String>,
 
@@ -138,7 +138,8 @@ fn main() {
 /// Run the command and return its exit status.
 fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
     if cli.list_rules {
-        print_rules(out)?;
+        let rules = all_rules(&RuleSettings::default(), RulePorts::default());
+        print_rules(rules, out)?;
         return Ok(0);
     }
 
@@ -253,6 +254,7 @@ fn load_config(explicit_path: Option<&Path>) -> Result<(Config, PathBuf), Config
 fn lint_options(cli: &Cli, config: &Config) -> LintOptions {
     LintOptions {
         selected: cli.select.clone(),
+        enabled: config.enable.clone(),
         ignored: config.ignore.iter().chain(&cli.ignore).cloned().collect(),
         settings: config.apply_to(RuleSettings::default()),
         title_resolver: title_resolver(cli, config),
@@ -425,15 +427,68 @@ fn print_org_stats_table(counts: &HashMap<String, usize>, out: &mut impl Write) 
     Ok(())
 }
 
-fn print_rules(out: &mut impl Write) -> io::Result<()> {
+fn print_rules(mut rules: Vec<Box<dyn Rule>>, out: &mut impl Write) -> io::Result<()> {
     writeln!(out, "{:<8} Description", "ID")?;
     writeln!(out, "{}", "-".repeat(60))?;
-    let mut rules = all_rules(&RuleSettings::default(), RulePorts::default());
     // ORG014 comes last in the registry, since it audits the others.
     rules.sort_by(|rule_a, rule_b| rule_a.id().cmp(rule_b.id()));
 
     for rule in rules {
-        writeln!(out, "{:<8} {}", rule.id(), rule.description())?;
+        let note = if rule.is_enabled_by_default() {
+            ""
+        } else {
+            " (disabled by default)"
+        };
+        writeln!(out, "{:<8} {}{note}", rule.id(), rule.description())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use org_linter::document::Document;
+
+    struct NamedRule {
+        id: &'static str,
+        is_enabled_by_default: bool,
+    }
+
+    impl Rule for NamedRule {
+        fn id(&self) -> &str {
+            self.id
+        }
+        fn description(&self) -> &str {
+            "Some style"
+        }
+        fn check(&self, _doc: &Document) -> Vec<Violation> {
+            vec![]
+        }
+        fn is_enabled_by_default(&self) -> bool {
+            self.is_enabled_by_default
+        }
+    }
+
+    #[test]
+    fn list_of_rules_tells_which_are_disabled_by_default() {
+        let rules: Vec<Box<dyn Rule>> = vec![
+            Box::new(NamedRule {
+                id: "ORG902",
+                is_enabled_by_default: false,
+            }),
+            Box::new(NamedRule {
+                id: "ORG901",
+                is_enabled_by_default: true,
+            }),
+        ];
+
+        let mut out = Vec::new();
+        print_rules(rules, &mut out).unwrap();
+
+        let expected = format!(
+            "ID       Description\n{}\nORG901   Some style\nORG902   Some style (disabled by default)\n",
+            "-".repeat(60)
+        );
+        assert_eq!(String::from_utf8(out).unwrap(), expected);
+    }
 }

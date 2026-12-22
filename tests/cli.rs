@@ -359,14 +359,46 @@ fn unknown_rule_id_is_a_usage_error() {
 }
 
 #[test]
-fn unknown_ignored_rule_in_config_is_a_usage_error() {
+fn enabling_a_rule_in_config_keeps_the_default_ones() {
     let dir = TempDir::new().unwrap();
-    fs::write(dir.path().join(".org-linter.toml"), "ignore = [\"ORG7\"]\n").unwrap();
+    fs::write(
+        dir.path().join(".org-linter.toml"),
+        "enable = [\"ORG002\"]\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("notes.org"), "* A\n\ntext  \n\n* B\n").unwrap();
+
+    let output = run_linter_in(dir.path(), &["notes.org"]);
+
+    assert_eq!(
+        stdout_of(&output),
+        concat!(
+            "notes.org:3: [ORG002] Trailing whitespace\n",
+            "notes.org:5: [ORG007] Multiple top-level headings in the same document\n",
+        )
+    );
+}
+
+#[test]
+fn unknown_rule_in_config_is_a_usage_error() {
+    let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("notes.org"), "* H\n").unwrap();
 
-    let output = run_linter_in(dir.path(), &["--check", "notes.org"]);
+    let results = ["ignore", "enable"].map(|key| {
+        let config = format!("{key} = [\"ORG7\"]\n");
+        fs::write(dir.path().join(".org-linter.toml"), config).unwrap();
+        let output = run_linter_in(dir.path(), &["--check", "notes.org"]);
+        (
+            output.status.code(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    });
 
-    assert_eq!(output.status.code(), Some(2));
+    let expected = (
+        Some(2),
+        "unknown rule ID(s): ORG7 (see --list-rules)\n".to_string(),
+    );
+    assert_eq!(results, [expected.clone(), expected]);
 }
 
 #[test]

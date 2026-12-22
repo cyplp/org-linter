@@ -132,6 +132,19 @@ impl Config {
     }
 
     /// Rule settings overridden by what this configuration sets.
+    ///
+    /// ```
+    /// use org_linter::config::{Config, LineLengthConfig};
+    /// use org_linter::rules::RuleSettings;
+    ///
+    /// let config = Config {
+    ///     line_length: LineLengthConfig { max_line_length: Some(80) },
+    ///     ..Config::default()
+    /// };
+    ///
+    /// let expected = RuleSettings { max_line_length: 80, ..RuleSettings::default() };
+    /// assert_eq!(config.apply_to(RuleSettings::default()), expected);
+    /// ```
     pub fn apply_to(&self, settings: RuleSettings) -> RuleSettings {
         RuleSettings {
             tab_width: self.hard_tabs.tab_width.unwrap_or(settings.tab_width),

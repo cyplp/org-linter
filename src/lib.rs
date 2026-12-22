@@ -1,3 +1,26 @@
+//! Linter for Org files, behind the `org-linter` command.
+//!
+//! To check a document, run the rules on it:
+//!
+//! ```
+//! use std::{path::PathBuf, sync::Arc};
+//!
+//! use org_linter::document::Document;
+//! use org_linter::rules::{all_rules, OfflineTitleResolver, RuleSettings};
+//! use org_linter::violation::Violation;
+//!
+//! let content = "* Heading\n\nTrailing space \n".to_string();
+//! let document = Document::from_content(PathBuf::from("notes.org"), content);
+//!
+//! let rules = all_rules(&RuleSettings::default(), Arc::new(OfflineTitleResolver));
+//! let violations: Vec<Violation> = rules.iter().flat_map(|rule| rule.check(&document)).collect();
+//!
+//! assert_eq!(violations, [Violation::new("ORG002", 3, "Trailing whitespace")]);
+//! ```
+//!
+//! Rules report every violation, even those that a `# noqa` comment silences.
+//! [`linter::check_file`] takes these comments into account.
+
 pub mod config;
 pub mod document;
 pub mod exclusion;

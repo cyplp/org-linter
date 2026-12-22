@@ -53,6 +53,19 @@ impl Document {
         Ok(Self::from_content(path.to_path_buf(), content))
     }
 
+    /// Read a document from its text. `path` is only kept, never opened.
+    ///
+    /// ```
+    /// use std::path::PathBuf;
+    /// use org_linter::document::Document;
+    ///
+    /// let document = Document::from_content(PathBuf::from("notes.org"), "* H\r\nText".to_string());
+    ///
+    /// assert_eq!(
+    ///     (document.lines, document.ends_with_newline),
+    ///     (vec!["* H".to_string(), "Text".to_string()], false)
+    /// );
+    /// ```
     pub fn from_content(path: PathBuf, content: String) -> Self {
         let (has_byte_order_mark, text) = match content.strip_prefix(BYTE_ORDER_MARK) {
             Some(text) => (true, text),
@@ -73,6 +86,18 @@ impl Document {
         classify_lines(&self.lines)
     }
 
+    /// The text to write back, with the line endings of the original.
+    ///
+    /// ```
+    /// use std::path::PathBuf;
+    /// use org_linter::document::Document;
+    ///
+    /// let content = "* H\r\nText\r\n".to_string();
+    /// let mut document = Document::from_content(PathBuf::from("notes.org"), content);
+    /// document.lines[1] = "Fixed".to_string();
+    ///
+    /// assert_eq!(document.content(), "* H\r\nFixed\r\n");
+    /// ```
     pub fn content(&self) -> String {
         let line_ending = self.line_ending.as_str();
         let mut content = String::new();

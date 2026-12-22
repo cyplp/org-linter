@@ -40,6 +40,18 @@ pub struct ExcludedPaths {
 }
 
 impl ExcludedPaths {
+    /// ```
+    /// use std::path::Path;
+    /// use org_linter::exclusion::ExcludedPaths;
+    ///
+    /// let patterns = ["archive".to_string(), "work/*.org".to_string()];
+    /// let excluded = ExcludedPaths::new(Path::new("/notes"), &patterns).unwrap();
+    /// let filter = excluded.under(Path::new("/notes"));
+    ///
+    /// let results = ["/notes/old/archive/a.org", "/notes/work/b.org", "/notes/old/work/b.org"]
+    ///     .map(|path| filter.is_excluded(Path::new(path)));
+    /// assert_eq!(results, [true, true, false]);
+    /// ```
     pub fn new(root: &Path, patterns: &[String]) -> Result<Self, InvalidPatternError> {
         let mut builder = GlobSetBuilder::new();
         for pattern in patterns {

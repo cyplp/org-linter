@@ -65,6 +65,13 @@ fn verbatim_markup_end(line: &str, pos: usize) -> Option<usize> {
 
 /// End of the markup starting at `pos` whose content Org does not parse as
 /// text, if any starts there. Delimited as `org-element` does, on one line.
+///
+/// ```
+/// use org_linter::inline_markup::raw_markup_end;
+///
+/// let line = "a =b= c";
+/// assert_eq!([0, 2].map(|pos| raw_markup_end(line, pos)), [None, Some(5)]);
+/// ```
 pub fn raw_markup_end(line: &str, pos: usize) -> Option<usize> {
     let text = &line[pos..];
     let raw_length = || {
@@ -263,6 +270,13 @@ impl HiddenMarkup {
 }
 
 /// The line as Emacs displays it, links showing their description only.
+///
+/// ```
+/// use org_linter::inline_markup::displayed_text;
+///
+/// let line = "See [[https://example.org][the site]].";
+/// assert_eq!(displayed_text(line), "See the site.");
+/// ```
 pub fn displayed_text(line: &str) -> String {
     let hidden = HiddenMarkup::of_line(line);
     line.char_indices()

@@ -61,6 +61,20 @@ fn fixables_in_stage_order(rules: &[Box<dyn Rule>]) -> Vec<&dyn Fixable> {
 
 /// Apply the fixes of `rules` stage by stage, and again while a pass still
 /// changes something. Returns the number of fixes applied.
+///
+/// ```
+/// use std::{path::PathBuf, sync::Arc};
+/// use org_linter::document::Document;
+/// use org_linter::rules::{all_rules, fix_all, OfflineTitleResolver, RuleSettings};
+///
+/// let rules = all_rules(&RuleSettings::default(), Arc::new(OfflineTitleResolver));
+/// let content = "* H\n\n|a|b|  \n".to_string();
+/// let mut document = Document::from_content(PathBuf::from("notes.org"), content);
+///
+/// // The trailing spaces first, then the table.
+/// let fix_count = fix_all(&rules, &mut document);
+/// assert_eq!((fix_count, document.content()), (2, "* H\n\n| a | b |\n".to_string()));
+/// ```
 pub fn fix_all(rules: &[Box<dyn Rule>], doc: &mut Document) -> usize {
     let fixables = fixables_in_stage_order(rules);
     let mut total = 0;
@@ -186,6 +200,17 @@ fn text_rules(settings: &RuleSettings, resolver: Arc<dyn TitleResolver>) -> Vec<
 ///
 /// A `*` line inside a verbatim block (e.g. an Org snippet in a source
 /// block) is not a heading of the document.
+///
+/// ```
+/// # use std::path::PathBuf;
+/// # use org_linter::document::Document;
+/// use org_linter::rules::heading_levels;
+///
+/// let content = "* One\nText\n** Two\n";
+/// let document = Document::from_content(PathBuf::from("notes.org"), content.to_string());
+///
+/// assert_eq!(heading_levels(&document), [Some(1), None, Some(2)]);
+/// ```
 pub fn heading_levels(doc: &Document) -> Vec<Option<usize>> {
     doc.line_kinds()
         .into_iter()

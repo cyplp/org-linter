@@ -117,6 +117,17 @@ pub struct NoqaMap {
 }
 
 impl NoqaMap {
+    /// Read the directives of a document.
+    ///
+    /// ```
+    /// use org_linter::noqa::NoqaMap;
+    ///
+    /// let lines = ["# noqa-next-line: ORG005", "silenced", "not silenced"].map(String::from);
+    /// let noqa_map = NoqaMap::from_lines(&lines);
+    ///
+    /// let disabled = [1, 2, 3].map(|line_no| noqa_map.is_disabled("ORG005", Some(line_no)));
+    /// assert_eq!(disabled, [false, true, false]);
+    /// ```
     pub fn from_lines(lines: &[String]) -> Self {
         let mut noqa_map = Self::default();
 
@@ -142,6 +153,18 @@ impl NoqaMap {
             .extend(rule_ids.iter().cloned());
     }
 
+    /// Whether violations of `rule_id` are silenced on `line`, counted from 1.
+    /// `None` stands for the violations tied to no line, which only a `# noqa:`
+    /// on its own line silences.
+    ///
+    /// ```
+    /// use org_linter::noqa::NoqaMap;
+    ///
+    /// let noqa_map = NoqaMap::from_lines(&["Text", "# noqa: ORG010"].map(String::from));
+    ///
+    /// let disabled = [Some(1), Some(2), None].map(|line| noqa_map.is_disabled("ORG010", line));
+    /// assert_eq!(disabled, [false, true, true]);
+    /// ```
     pub fn is_disabled(&self, rule_id: &str, line: Option<usize>) -> bool {
         match line {
             Some(line_no) => {

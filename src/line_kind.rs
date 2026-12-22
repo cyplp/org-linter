@@ -74,6 +74,22 @@ const PLANNING_KEYWORDS: [&str; 3] = ["SCHEDULED:", "DEADLINE:", "CLOSED:"];
 const NOQA_DIRECTIVE_PREFIXES: [&str; 2] = ["# noqa:", "# noqa-next-line:"];
 
 /// Classify every line of a document.
+///
+/// ```
+/// use org_linter::line_kind::{classify_lines, LineKind};
+///
+/// let lines = ["* Heading", "#+BEGIN_SRC org", "* Code", "#+END_SRC"].map(String::from);
+///
+/// assert_eq!(
+///     classify_lines(&lines),
+///     [
+///         LineKind::Heading { level: 1 },
+///         LineKind::BlockBoundary,
+///         LineKind::InsideBlock,
+///         LineKind::BlockBoundary,
+///     ]
+/// );
+/// ```
 pub fn classify_lines(lines: &[String]) -> Vec<LineKind> {
     let mut kinds: Vec<Option<LineKind>> = vec![None; lines.len()];
     mark_verbatim_blocks(lines, &mut kinds);
@@ -144,6 +160,17 @@ fn classify_simple_line(line: &str) -> LineKind {
 /// properties only, first element of the file, or second right after a
 /// comment. Blank lines may come before them, not between them. Org reads
 /// any other drawer as a plain one.
+///
+/// ```
+/// # use std::path::PathBuf;
+/// # use org_linter::document::Document;
+/// use org_linter::line_kind::file_property_drawer;
+///
+/// let content = "# A note\n:PROPERTIES:\n:ID: 42\n:END:\nText\n";
+/// let document = Document::from_content(PathBuf::from("notes.org"), content.to_string());
+///
+/// assert_eq!(file_property_drawer(&document.line_kinds()), Some(1..4));
+/// ```
 pub fn file_property_drawer(kinds: &[LineKind]) -> Option<Range<usize>> {
     let first_element_idx = kinds.iter().position(|kind| *kind != LineKind::Blank)?;
     let comment_line_count = kinds[first_element_idx..]
@@ -170,6 +197,18 @@ pub fn file_property_drawer(kinds: &[LineKind]) -> Option<Range<usize>> {
 /// property drawer holds nothing but properties), or a heading with its
 /// metadata (see `first_line_after_metadata`). Every other line is its own
 /// element.
+///
+/// ```
+/// # use std::path::PathBuf;
+/// # use org_linter::document::Document;
+/// use org_linter::line_kind::element_starts;
+///
+/// let content = "Text\n| a |\n| b |\nText\n";
+/// let document = Document::from_content(PathBuf::from("notes.org"), content.to_string());
+///
+/// // The table is a single element, which starts at index 1.
+/// assert_eq!(element_starts(&document.line_kinds()), [0, 1, 1, 3]);
+/// ```
 pub fn element_starts(kinds: &[LineKind]) -> Vec<usize> {
     let mut starts = Vec::with_capacity(kinds.len());
     let mut line_idx = 0;
@@ -222,6 +261,17 @@ fn drawer_line_count(kinds: &[LineKind]) -> usize {
 /// drawer to follow them; the drawers it adds there (`:LOGBOOK:`) go with
 /// them. Nothing may be inserted in between, and the blank line that
 /// separates the heading from its text comes after them.
+///
+/// ```
+/// # use std::path::PathBuf;
+/// # use org_linter::document::Document;
+/// use org_linter::line_kind::first_line_after_metadata;
+///
+/// let content = "* Task\nSCHEDULED: <2026-03-02 Mon>\n:LOGBOOK:\n:END:\nText\n";
+/// let document = Document::from_content(PathBuf::from("notes.org"), content.to_string());
+///
+/// assert_eq!(first_line_after_metadata(&document.line_kinds(), 0), 4);
+/// ```
 pub fn first_line_after_metadata(kinds: &[LineKind], heading_idx: usize) -> usize {
     let mut line_idx = heading_idx + 1;
 
@@ -330,6 +380,16 @@ fn is_node_property(line: &str) -> bool {
 /// sets: `:KEY: value` in a drawer, or `#+PROPERTY: KEY value` for the whole
 /// file. Length of the line when the value is empty, `None` when the line
 /// sets no property.
+///
+/// ```
+/// use org_linter::line_kind::{property_value_start, LineKind};
+///
+/// let starts = [
+///     property_value_start(":ID: 42", LineKind::Property),
+///     property_value_start("Text", LineKind::Text),
+/// ];
+/// assert_eq!(starts, [Some(5), None]);
+/// ```
 pub fn property_value_start(line: &str, kind: LineKind) -> Option<usize> {
     let key_and_value = match kind {
         LineKind::Property => line,

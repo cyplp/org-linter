@@ -54,6 +54,20 @@ impl Scope {
 /// For each line starting a list item, the line starting the previous item
 /// of the same list. `None` for the first item of a list and for the lines
 /// that start no item.
+///
+/// ```
+/// # use std::path::PathBuf;
+/// # use org_linter::document::Document;
+/// use org_linter::plain_list::previous_items;
+///
+/// let content = "- one\n  text\n- two\n";
+/// let document = Document::from_content(PathBuf::from("notes.org"), content.to_string());
+///
+/// assert_eq!(
+///     previous_items(&document.lines, &document.line_kinds()),
+///     [None, None, Some(0)]
+/// );
+/// ```
 pub fn previous_items(lines: &[String], kinds: &[LineKind]) -> Vec<Option<usize>> {
     let mut previous = vec![None; lines.len()];
     let mut scopes = vec![Scope::ending_at(lines.len())];
@@ -100,11 +114,26 @@ pub fn previous_items(lines: &[String], kinds: &[LineKind]) -> Vec<Option<usize>
 
 /// Column where the text of the item starting on `line` starts, a single
 /// space after its bullet.
+///
+/// ```
+/// use org_linter::plain_list::item_content_indent;
+///
+/// let indents = ["- item", "  10. item"].map(item_content_indent);
+/// assert_eq!(indents, [2, 6]);
+/// ```
 pub fn item_content_indent(line: &str) -> usize {
     indent_width(line) + bullet(line).map_or(0, |bullet| bullet.len() + 1)
 }
 
 /// Column of the first character of `line` that is not blank.
+///
+/// ```
+/// use org_linter::plain_list::indent_width;
+///
+/// // A tab goes to the next multiple of 8.
+/// let widths = ["text", "  text", "  \ttext"].map(indent_width);
+/// assert_eq!(widths, [0, 2, 8]);
+/// ```
 pub fn indent_width(line: &str) -> usize {
     line.chars()
         .take_while(|ch| ch.is_whitespace())

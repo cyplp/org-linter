@@ -211,6 +211,7 @@ org-linter --stats ~/notes
 | ORG027 | Headings under the same parent must have different titles                 |         |
 | ORG028 | Keywords must all be in the same case (disabled by default)               |    ✓    |
 | ORG029 | Items of a list must all have the same bullet (disabled by default)       |    ✓    |
+| ORG030 | Headings must not end with punctuation (disabled by default)              |         |
 
 ### ORG003 and the tabs it keeps
 

@@ -124,6 +124,7 @@ mod hard_tabs;
 mod has_heading;
 mod heading_blank_lines;
 mod heading_increment;
+mod heading_punctuation;
 mod internal_links;
 mod keyword_case;
 mod line_length;
@@ -154,6 +155,7 @@ pub use hard_tabs::HardTabs;
 pub use has_heading::HasHeading;
 pub use heading_blank_lines::HeadingBlankLines;
 pub use heading_increment::HeadingIncrement;
+pub use heading_punctuation::HeadingPunctuation;
 pub use internal_links::InternalLinks;
 pub use keyword_case::{KeywordCase, KeywordCaseRule};
 pub use line_length::LineLength;
@@ -271,6 +273,7 @@ fn text_rules(settings: &RuleSettings, ports: RulePorts) -> Vec<Box<dyn Rule>> {
             case: settings.keyword_case,
         }),
         Box::new(ListBullets),
+        Box::new(HeadingPunctuation),
     ]
 }
 

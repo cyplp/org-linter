@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
   `keyword_case`. `--fix` converts them. Disabled by default.
 - ORG029 reports the items whose bullet is not that of the first one of their list.
   `--fix` gives it to them. Disabled by default.
+- ORG030 reports the headings that end with `.`, `,`, `;` or `:`. Disabled by
+  default.
 
 ### Changed
 

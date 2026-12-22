@@ -337,6 +337,14 @@ fn bracket_link(line: &str, start: usize) -> Option<BracketLink> {
     })
 }
 
+/// End of the `[[...]]` link starting at `pos`, if one does.
+pub(crate) fn bracket_link_end(line: &str, pos: usize) -> Option<usize> {
+    line[pos..]
+        .starts_with("[[")
+        .then(|| bracket_link(line, pos))?
+        .map(|link| link.end)
+}
+
 /// Length of the link path `text` starts with, up to the bracket closing it.
 /// A path holds brackets only when escaped by a backslash.
 fn link_path_length(text: &str) -> Option<usize> {

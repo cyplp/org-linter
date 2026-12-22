@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
   because they do not follow a heading.
 - ORG017 reports the `:PROPERTIES:` drawers that Org ignores, because of their place
   or of a line that is not a property.
+- ORG018 reports the timestamps whose date or time does not exist, or whose day name
+  is wrong. `--fix` corrects the day name.
 
 ## [0.2.0] - 2026-12-22
 

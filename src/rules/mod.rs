@@ -118,6 +118,7 @@ mod property_drawer_position;
 mod single_top_heading;
 mod subtree_parent;
 mod table_format;
+mod timestamp_validity;
 mod trailing_spaces;
 mod unclosed_structure;
 
@@ -136,6 +137,7 @@ pub use property_drawer_position::PropertyDrawerPosition;
 pub use single_top_heading::SingleTopHeading;
 pub use subtree_parent::SubtreeParent;
 pub use table_format::TableFormat;
+pub use timestamp_validity::TimestampValidity;
 pub use trailing_spaces::TrailingSpaces;
 pub use unclosed_structure::UnclosedStructure;
 
@@ -202,6 +204,7 @@ fn text_rules(settings: &RuleSettings, resolver: Arc<dyn TitleResolver>) -> Vec<
         Box::new(UnclosedStructure),
         Box::new(PlanningPosition),
         Box::new(PropertyDrawerPosition),
+        Box::new(TimestampValidity),
     ]
 }
 
@@ -237,7 +240,7 @@ mod tests {
         "* Café\n\n- item\n  | é | ab |\n  |-+-|\n  | x | 日本 |\n\n|a|b|\n| ccc |\n",
         "* H\n\n#+BEGIN_SRC makefile\nall:\n\techo  \n\n\n#+END_SRC\n\t\nend",
         "\n\n\n",
-        "* H\nSCHEDULED: <2026-12-20 Sun>  \n:LOGBOOK:\n- note\t\n:END:\n\n<https://c.org> https://d.org/x?q=1,\n",
+        "* H\nSCHEDULED: <2026-12-20 Mon>  \n:LOGBOOK:\n- note\t\n:END:\n\n<https://c.org> https://d.org/x?q=1,\n",
         // An aligned table that the link replacing its URL widens.
         "* H\n\n| a | https://x.org |\n| b | c             |\n",
         // Useless directives, one of them between two blank lines.
@@ -390,7 +393,7 @@ mod tests {
             .collect();
         assert_eq!(
             fix_order,
-            vec!["ORG003", "ORG013", "ORG002", "ORG004", "ORG009", "ORG012", "ORG014"]
+            vec!["ORG003", "ORG013", "ORG018", "ORG002", "ORG004", "ORG009", "ORG012", "ORG014"]
         );
     }
 
@@ -424,7 +427,7 @@ mod tests {
             .collect();
         assert_eq!(
             fixable_ids,
-            vec!["ORG002", "ORG003", "ORG004", "ORG009", "ORG012", "ORG013", "ORG014"]
+            vec!["ORG002", "ORG003", "ORG004", "ORG009", "ORG012", "ORG013", "ORG018", "ORG014"]
         );
     }
 }

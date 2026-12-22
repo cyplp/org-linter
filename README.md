@@ -192,6 +192,7 @@ org-linter --stats ~/notes
 | ORG015 | Blocks and drawers must be closed                                         |         |
 | ORG016 | Planning must be on the line right after its heading                      |         |
 | ORG017 | Property drawers must follow a heading or start the file                  |         |
+| ORG018 | Timestamps must hold an existing date and time, and the right day name    |    ✓    |
 
 ### ORG003 and property values
 
@@ -253,6 +254,16 @@ warning. A heading ends them too, even inside a source block: a line of code
 starting with `* ` cuts the block in two. ORG015 reports it; write `,* ` instead,
 as Emacs does with `C-c '`. Until then, `--fix` leaves the lines up to
 `#+END_SRC` untouched, since they are meant to be code.
+
+### ORG018 and day names
+
+Org reads an impossible date without a warning, and shifts it: February 30 is
+March 2. ORG018 reports it, and leaves the correction to you. When only the name
+of the day is wrong, `--fix` trusts the date, as Org does: check the date first if
+you are not sure of it. English and French names are checked, others are
+accepted as they are.
+
+The values of properties are reported but not fixed, as for ORG003.
 
 ### org-roam notes
 
@@ -355,6 +366,7 @@ cp /tmp/agenda.org agenda.fixed
 - `src/inline_markup.rs`: finds links, code, LaTeX... inside a line.
 - `src/noqa.rs`: parses `# noqa` comments.
 - `src/plain_list.rs`: finds the items of each plain list.
+- `src/timestamp.rs`: finds what is wrong with the timestamps of a line.
 - `src/title_resolver.rs`: fetches page titles over HTTP. Only `main.rs` knows
   it: rules get it through the `TitleResolver` trait.
 - `src/violation.rs`: a problem found by a rule, with its line.

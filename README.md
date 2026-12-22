@@ -8,7 +8,7 @@ the trivial ones, and lets you silence rules locally with `# noqa` comments.
 
 ## Installation
 
-Requires a recent Rust toolchain (edition 2021).
+Requires Rust 1.88 or later.
 
 From [crates.io](https://crates.io/crates/org-linter):
 

@@ -38,13 +38,13 @@ jobs:
 
   minimum-rust-version:
     runs-on: ubuntu-latest
-    env:
-      # The one that the dependencies of Cargo.lock ask for.
-      RUSTUP_TOOLCHAIN: "1.88"
     steps:
     - uses: actions/checkout@v7
-    - name: Install Rust
-      run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+    - name: Install the Rust version that Cargo.toml declares
+      run: |
+        version=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+        rustup toolchain install "$version" --profile minimal
+        echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
     - uses: Swatinem/rust-cache@v2
     - name: Check
       run: cargo check --locked

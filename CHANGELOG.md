@@ -60,6 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
 - A line of stars alone, such as `***`, is no longer read as a heading.
 - The lines of LaTeX environments are left as written: `--fix` could make a table,
   a link or a list of them.
+- `--add-noqa` no longer puts a comment between a table or a block and its keywords,
+  such as `#+NAME:`, its `#+TBLFM:` or its `#+RESULTS:`, which Org then lost. A
+  `# noqa-next-line` above them covers them all.
+- Library: `element_starts` takes the lines too.
 
 ## [0.2.0] - 2026-12-22
 

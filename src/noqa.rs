@@ -61,7 +61,7 @@ impl Directive {
 
 /// The directives of a document, from top to bottom.
 pub fn find_directives(lines: &[String], kinds: &[LineKind]) -> Vec<Directive> {
-    let starts = element_starts(kinds);
+    let starts = element_starts(lines, kinds);
     lines
         .iter()
         .enumerate()

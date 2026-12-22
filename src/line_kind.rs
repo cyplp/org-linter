@@ -85,6 +85,15 @@ pub(crate) const VERBATIM_BLOCKS: [&str; 5] = ["SRC", "EXAMPLE", "EXPORT", "COMM
 
 const BLOCK_BEGIN_PREFIX: &str = "#+BEGIN_";
 
+/// Keywords that Org reads as part of the element below them, besides the
+/// `#+ATTR_X:` ones (`org-element-affiliated-keywords`).
+const AFFILIATED_KEYWORDS: [&str; 13] = [
+    "CAPTION", "DATA", "HEADER", "HEADERS", "LABEL", "NAME", "PLOT", "RESNAME", "RESULT",
+    "RESULTS", "SOURCE", "SRCNAME", "TBLNAME",
+];
+
+const ATTRIBUTE_PREFIX: &str = "#+ATTR_";
+
 const LATEX_BEGIN_PREFIX: &str = "\\begin{";
 const LATEX_END_PREFIX: &str = "\\end{";
 
@@ -257,10 +266,14 @@ pub(crate) fn first_foreign_line(kinds: &[LineKind], drawer_idx: usize) -> Optio
 /// Index of the first line of the element each line belongs to.
 ///
 /// An element is what a comment line cannot be put inside of: a table (it
-/// would be split), a verbatim block (the code would change), a drawer (a
-/// property drawer holds nothing but properties), or a heading with its
-/// metadata (see `first_line_after_metadata`). Every other line is its own
-/// element.
+/// would be split, or cut from its `#+TBLFM:`), a verbatim block (the code
+/// would change), a drawer (a property drawer holds nothing but properties), or
+/// a heading with its metadata (see `first_line_after_metadata`). Every other
+/// line is its own element.
+///
+/// The keywords right above an element, such as `#+NAME:`, are part of it. So
+/// are the `#+RESULTS:` of a source block: Babel would no longer find them
+/// below a comment, and would insert them again.
 ///
 /// ```
 /// # use org_linter::document::Document;
@@ -270,14 +283,14 @@ pub(crate) fn first_foreign_line(kinds: &[LineKind], drawer_idx: usize) -> Optio
 /// let document = Document::from_content(content);
 ///
 /// // The table is a single element, which starts at index 1.
-/// assert_eq!(element_starts(&document.line_kinds()), [0, 1, 1, 3]);
+/// assert_eq!(element_starts(&document.lines, &document.line_kinds()), [0, 1, 1, 3]);
 /// ```
-pub fn element_starts(kinds: &[LineKind]) -> Vec<usize> {
+pub fn element_starts(lines: &[String], kinds: &[LineKind]) -> Vec<usize> {
     let mut starts = Vec::with_capacity(kinds.len());
     let mut line_idx = 0;
 
     while line_idx < kinds.len() {
-        let line_count = element_line_count(&kinds[line_idx..]);
+        let line_count = element_line_count(&lines[line_idx..], &kinds[line_idx..]);
         starts.extend(std::iter::repeat_n(line_idx, line_count));
         line_idx += line_count;
     }
@@ -285,13 +298,114 @@ pub fn element_starts(kinds: &[LineKind]) -> Vec<usize> {
     starts
 }
 
-/// Number of lines of the element starting at `kinds[0]`.
-fn element_line_count(kinds: &[LineKind]) -> usize {
-    match kinds[0] {
-        LineKind::TableRow => kinds
+/// Number of lines of the element starting at `lines[0]`, with its results if
+/// it is a source block.
+fn element_line_count(lines: &[String], kinds: &[LineKind]) -> usize {
+    let mut line_count = captioned_line_count(lines, kinds);
+    let mut body_idx = affiliated_keywords(lines, kinds).len();
+
+    // The results may be a source block, with results of its own.
+    while is_babel_source(lines, kinds, body_idx) {
+        let blank_count = kinds[line_count..]
             .iter()
-            .take_while(|kind| **kind == LineKind::TableRow)
-            .count(),
+            .take_while(|kind| **kind == LineKind::Blank)
+            .count();
+        let results_idx = line_count + blank_count;
+        let (lines, kinds) = (&lines[results_idx..], &kinds[results_idx..]);
+        let keywords = affiliated_keywords(lines, kinds);
+        if !keywords.iter().any(|line| has_keyword(line, "RESULTS")) {
+            break;
+        }
+
+        line_count = results_idx + captioned_line_count(lines, kinds);
+        body_idx = results_idx + keywords.len();
+    }
+
+    line_count
+}
+
+/// Number of lines of the element starting at `lines[0]`, with the keywords
+/// above it.
+fn captioned_line_count(lines: &[String], kinds: &[LineKind]) -> usize {
+    let keyword_count = affiliated_keywords(lines, kinds).len();
+    let can_have_keywords = kinds.get(keyword_count).is_some_and(|kind| match kind {
+        LineKind::Directive => {
+            is_dynamic_or_parsed_block(&lines[keyword_count])
+                || has_keyword(&lines[keyword_count], "CALL")
+        }
+        LineKind::Blank | LineKind::Heading { .. } => false,
+        kind => !kind.is_comment(),
+    });
+
+    if can_have_keywords || keyword_count == 0 {
+        keyword_count + bare_line_count(&lines[keyword_count..], &kinds[keyword_count..])
+    } else {
+        keyword_count
+    }
+}
+
+/// The lines, from the first one, of the keywords that Org reads as part of
+/// the element below them.
+fn affiliated_keywords<'line>(lines: &'line [String], kinds: &[LineKind]) -> &'line [String] {
+    let count = lines
+        .iter()
+        .zip(kinds)
+        .take_while(|(line, kind)| **kind == LineKind::Directive && is_affiliated_keyword(line))
+        .count();
+    &lines[..count]
+}
+
+fn is_affiliated_keyword(line: &str) -> bool {
+    AFFILIATED_KEYWORDS
+        .iter()
+        .any(|keyword| has_keyword(line, keyword))
+        || line
+            .trim_start()
+            .get(..ATTRIBUTE_PREFIX.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(ATTRIBUTE_PREFIX))
+}
+
+/// Whether the line is `#+KEYWORD:` or `#+KEYWORD[option]:`, whatever its case.
+fn has_keyword(line: &str, keyword: &str) -> bool {
+    line.trim_start()
+        .strip_prefix("#+")
+        .and_then(|rest| rest.split([':', '[']).next())
+        .is_some_and(|name| name.eq_ignore_ascii_case(keyword))
+}
+
+/// `#+BEGIN_QUOTE` or `#+BEGIN: name`, whose lines are not verbatim.
+fn is_dynamic_or_parsed_block(line: &str) -> bool {
+    line.trim_start()
+        .get(.."#+BEGIN".len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("#+BEGIN"))
+}
+
+/// Whether Babel runs what is on this line, and writes its results below.
+fn is_babel_source(lines: &[String], kinds: &[LineKind], line_idx: usize) -> bool {
+    match kinds.get(line_idx) {
+        Some(LineKind::BlockBoundary) => {
+            verbatim_block_name(&lines[line_idx]).is_some_and(|name| name == "SRC")
+        }
+        Some(LineKind::Directive) => has_keyword(&lines[line_idx], "CALL"),
+        _ => false,
+    }
+}
+
+/// Number of lines of the element starting at `lines[0]`, without keywords
+/// above it.
+fn bare_line_count(lines: &[String], kinds: &[LineKind]) -> usize {
+    match kinds[0] {
+        LineKind::TableRow => {
+            let row_count = kinds
+                .iter()
+                .take_while(|kind| **kind == LineKind::TableRow)
+                .count();
+            let formula_count = lines[row_count..]
+                .iter()
+                .take_while(|line| has_keyword(line, "TBLFM"))
+                .count();
+            row_count + formula_count
+        }
         // Scanning forward, the first boundary met is a begin line.
         LineKind::BlockBoundary => {
             let inside_count = kinds[1..]
@@ -652,6 +766,11 @@ mod tests {
         classify_lines(&lines)
     }
 
+    fn starts(src: &str) -> Vec<usize> {
+        let lines: Vec<String> = src.lines().map(String::from).collect();
+        element_starts(&lines, &classify_lines(&lines))
+    }
+
     #[test]
     fn classifies_heading_section() {
         let src = "* TODO x\nSCHEDULED: <2026-12-20 Sun>\n:PROPERTIES:\n:ID: 1\n:END:\n\ntext\n";
@@ -839,14 +958,59 @@ mod tests {
         let src = "* H\nSCHEDULED: x\n:PROPERTIES:\n:ID: 1\n:END:\n:LOGBOOK:\n- note\n:END:\n\
                    text\n:NOTES:\nx\n:END:\n* B\n";
         let expected = vec![0, 0, 0, 0, 0, 0, 0, 0, 8, 9, 9, 9, 12];
-        assert_eq!(element_starts(&kinds(src)), expected);
+        assert_eq!(starts(src), expected);
     }
 
     #[test]
     fn element_starts_group_tables_and_blocks() {
         let src =
             "text\n| a |\n| b |\n#+BEGIN_SRC\ncode\n#+END_SRC\n#+BEGIN_SRC\n#+END_SRC\nafter\n";
-        assert_eq!(element_starts(&kinds(src)), vec![0, 1, 1, 3, 3, 3, 6, 6, 8]);
+        assert_eq!(starts(src), vec![0, 1, 1, 3, 3, 3, 6, 6, 8]);
+    }
+
+    #[test]
+    fn element_starts_group_keywords_with_the_element_below() {
+        let cases = [
+            (
+                "#+name: a\n#+CAPTION[b]: c\n| a |\n#+TBLFM: $1=1\n#+attr_html: :x 1\ntext\ntext\n",
+                vec![0, 0, 0, 0, 4, 4, 6],
+            ),
+            (
+                "#+NAME: a\n#+begin_quote\ntext\n#+end_quote\n",
+                vec![0, 0, 2, 3],
+            ),
+            // Nothing below them to be part of.
+            ("#+TITLE: a\ntext\n#+NAME: b\n\ntext\n", vec![0, 1, 2, 3, 4]),
+            ("#+NAME: a\n# comment\n#+NAME: b\n* H\n", vec![0, 1, 2, 3]),
+        ];
+        assert_eq!(
+            cases.each_ref().map(|(src, _)| starts(src)),
+            cases.map(|(_, expected)| expected)
+        );
+    }
+
+    #[test]
+    fn element_starts_group_source_blocks_with_their_results() {
+        let cases = [
+            (
+                "#+name: a\n#+begin_src sh\n#+end_src\n\n#+RESULTS:\n| a |\ntext\n",
+                vec![0, 0, 0, 0, 0, 0, 6],
+            ),
+            (
+                "#+begin_src sh\n#+end_src\n\n#+RESULTS:\n#+begin_src c\n#+end_src\n#+RESULTS:\n",
+                vec![0; 7],
+            ),
+            ("#+call: a()\n\n#+RESULTS:\n: 3\n", vec![0; 4]),
+            // They are not those of the block.
+            (
+                "#+begin_src sh\n#+end_src\n# comment\n#+RESULTS:\n| a |\n",
+                vec![0, 0, 2, 3, 3],
+            ),
+        ];
+        assert_eq!(
+            cases.each_ref().map(|(src, _)| starts(src)),
+            cases.map(|(_, expected)| expected)
+        );
     }
 
     #[test]

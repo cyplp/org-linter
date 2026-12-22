@@ -241,7 +241,7 @@ impl NoqaPlacement {
     /// inside it would break it, and a comment at the end of a line would
     /// become part of its text, or of the value of a property.
     fn from_violations(doc: &Document, violations: &[Violation]) -> Self {
-        let starts = element_starts(&doc.line_kinds());
+        let starts = element_starts(&doc.lines, &doc.line_kinds());
         let mut placement = Self::default();
 
         for violation in violations {
@@ -623,6 +623,19 @@ mod tests {
         let expected_content =
             format!("* H\n\n# noqa-next-line: ORG005\n#+BEGIN_SRC sh\n{long_code}\n#+END_SRC\n");
         assert_eq!(result, (1, expected_content, vec![]));
+    }
+
+    #[test]
+    fn add_noqa_keeps_names_and_results() {
+        let content = "* H\n\n#+name: a\n#+CAPTION: b\n| a |\n\n#+begin_src sh\nls\n#+end_src\n\n#+RESULTS:\n: 3\n";
+
+        let result = add_noqa_then_check(content, &["ORG028"]);
+
+        let expected_content = concat!(
+            "* H\n\n# noqa-next-line: ORG028\n#+name: a\n#+CAPTION: b\n| a |\n\n",
+            "# noqa-next-line: ORG028\n#+begin_src sh\nls\n#+end_src\n\n#+RESULTS:\n: 3\n"
+        );
+        assert_eq!(result, (2, expected_content.to_string(), vec![]));
     }
 
     #[test]

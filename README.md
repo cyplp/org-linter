@@ -367,8 +367,9 @@ Some very long line that must stay as is ...
 
 This is a real Org comment, so it does not show up in exports, headings or
 tables. When the next line starts a table, a source block or a drawer, the
-whole element is covered, since a comment cannot be placed inside them. Above
-a heading, the comment also covers the planning line and the drawers right
+whole element is covered, since a comment cannot be placed inside them. So are
+the keywords above it (`#+NAME:`, `#+CAPTION:`), when the comment comes before
+them, and the `#+RESULTS:` of a source block. Above a heading, the comment also covers the planning line and the drawers right
 below it (`:PROPERTIES:`, `:LOGBOOK:`), which Org requires to stay there.
 Several `# noqa-next-line` comments in a row all apply to the line after them.
 

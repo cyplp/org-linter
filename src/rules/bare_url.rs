@@ -1,6 +1,10 @@
 use super::{FixStage, Fixable, Rule};
 use crate::{
-    document::Document, inline_markup::raw_markup_end, line_kind::LineKind, noqa::NoqaMap,
+    document::Document,
+    inline_markup::{escape_link_path, raw_markup_end},
+    line_kind::LineKind,
+    markdown::markdown_link_end,
+    noqa::NoqaMap,
     violation::Violation,
 };
 use std::ops::Range;
@@ -47,34 +51,6 @@ fn is_org_text(kind: LineKind, line: &str) -> bool {
         LineKind::Property => false,
         _ => !kind.is_verbatim(),
     }
-}
-
-/// Escape a link path as Org does (`org-link-escape`): a backslash before
-/// each bracket, after doubling the backslashes already there, so that the
-/// path cannot close the `[[...]]` link early.
-fn escape_link_path(path: &str) -> String {
-    let mut escaped = String::with_capacity(path.len());
-    let mut backslash_count = 0;
-
-    for ch in path.chars() {
-        if ch == '\\' {
-            backslash_count += 1;
-            continue;
-        }
-
-        let kept_backslash_count = if matches!(ch, '[' | ']') {
-            2 * backslash_count + 1
-        } else {
-            backslash_count
-        };
-        escaped.push_str(&"\\".repeat(kept_backslash_count));
-        escaped.push(ch);
-        backslash_count = 0;
-    }
-
-    // Backslashes ending the path would escape the closing bracket.
-    escaped.push_str(&"\\".repeat(2 * backslash_count));
-    escaped
 }
 
 fn starts_with_url(text: &str) -> bool {
@@ -186,11 +162,13 @@ fn angle_link_end(line: &str, pos: usize) -> Option<usize> {
 
 /// End of a span starting at `pos` whose URLs are not bare: an existing
 /// link, or markup that Org does not parse as text (code, export snippets,
-/// LaTeX...), which a link would break.
+/// LaTeX...), which a link would break. The target of a Markdown link is left
+/// to ORG019, which converts the whole link.
 fn ignored_span_end(line: &str, pos: usize) -> Option<usize> {
     bracket_link_end(line, pos)
         .or_else(|| angle_link_end(line, pos))
         .or_else(|| raw_markup_end(line, pos))
+        .or_else(|| markdown_link_end(line, pos))
 }
 
 /// Ranges of the bare URLs of a line. Unlike Org (`word-start`), a URL
@@ -205,7 +183,11 @@ fn bare_url_ranges(line: &str) -> Vec<Range<usize>> {
             continue;
         }
         if let Some(length) = url_length(&line[pos..]) {
-            ranges.push(pos..pos + length);
+            // Target of a Markdown link around an image, which is not read as a
+            // link: `[![badge](https://a.org/b.svg)](https://a.org)`.
+            if !line[..pos].ends_with("](") {
+                ranges.push(pos..pos + length);
+            }
             pos += length;
             continue;
         }
@@ -718,6 +700,14 @@ mod tests {
         assert_eq!(
             bare_urls("=https://f.com and more\n"),
             vec![bare_url_violation("https://f.com")]
+        );
+    }
+
+    #[test]
+    fn markdown_links_are_left_to_their_own_rule() {
+        assert_eq!(
+            bare_urls("[a](https://a.org) [![c](https://c.org/c.svg)](https://c.org) [b] (https://b.org)\n"),
+            vec![bare_url_violation("https://b.org")]
         );
     }
 

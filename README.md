@@ -193,6 +193,7 @@ org-linter --stats ~/notes
 | ORG016 | Planning must be on the line right after its heading                      |         |
 | ORG017 | Property drawers must follow a heading or start the file                  |         |
 | ORG018 | Timestamps must hold an existing date and time, and the right day name    |    ✓    |
+| ORG019 | Markdown links, bold and code blocks must be written in Org syntax        |    ✓    |
 
 ### ORG003 and property values
 
@@ -264,6 +265,15 @@ you are not sure of it. English and French names are checked, others are
 accepted as they are.
 
 The values of properties are reported but not fixed, as for ORG003.
+
+### ORG019 and Markdown
+
+`--fix` converts links (`[text](https://example.com)`) and fenced code blocks,
+which become `#+BEGIN_SRC`, or `#+BEGIN_EXAMPLE` without a language. It leaves to
+you what has no sure equivalent: `**bold**`, images, links with a title or to an
+anchor (`#section`), and fences that are not closed before the next heading.
+
+ORG013 ignores the URLs of Markdown links, which ORG019 reports.
 
 ### org-roam notes
 
@@ -364,6 +374,7 @@ cp /tmp/agenda.org agenda.fixed
 - `src/line_kind.rs`: tells what each line is: heading, table row, code inside a
   block...
 - `src/inline_markup.rs`: finds links, code, LaTeX... inside a line.
+- `src/markdown.rs`: finds Markdown syntax, and converts it to Org.
 - `src/noqa.rs`: parses `# noqa` comments.
 - `src/plain_list.rs`: finds the items of each plain list.
 - `src/timestamp.rs`: finds what is wrong with the timestamps of a line.

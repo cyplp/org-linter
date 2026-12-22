@@ -25,6 +25,9 @@ pub trait Rule: Send + Sync {
 /// first, and those that lay it out see the final text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FixStage {
+    /// Converts the syntax of another format. What becomes code is then safe
+    /// from the fixes of text.
+    Syntax,
     /// Replaces text, such as a URL by a link or a tab by spaces.
     Content,
     /// Removes blanks, such as trailing spaces or extra blank lines.
@@ -111,6 +114,7 @@ mod has_heading;
 mod heading_blank_lines;
 mod heading_increment;
 mod line_length;
+mod markdown_syntax;
 mod multiple_blank_lines;
 mod noqa_usage;
 mod planning_position;
@@ -130,6 +134,7 @@ pub use has_heading::HasHeading;
 pub use heading_blank_lines::HeadingBlankLines;
 pub use heading_increment::HeadingIncrement;
 pub use line_length::LineLength;
+pub use markdown_syntax::MarkdownSyntax;
 pub use multiple_blank_lines::MultipleBlankLines;
 pub use noqa_usage::{NoqaUsage, NOQA_USAGE_ID};
 pub use planning_position::PlanningPosition;
@@ -205,6 +210,7 @@ fn text_rules(settings: &RuleSettings, resolver: Arc<dyn TitleResolver>) -> Vec<
         Box::new(PlanningPosition),
         Box::new(PropertyDrawerPosition),
         Box::new(TimestampValidity),
+        Box::new(MarkdownSyntax),
     ]
 }
 
@@ -235,7 +241,7 @@ mod tests {
 
     /// Documents mixing every fixable problem, including the cases that
     /// broke fixes before: accents, wide characters, indentation, blocks.
-    const MESSY_DOCUMENTS: [&str; 7] = [
+    const MESSY_DOCUMENTS: [&str; 8] = [
         "* H  \n\n\n\ntext\twith tab \nSee https://a.org. and =https://b.org=\n\n\n",
         "* Café\n\n- item\n  | é | ab |\n  |-+-|\n  | x | 日本 |\n\n|a|b|\n| ccc |\n",
         "* H\n\n#+BEGIN_SRC makefile\nall:\n\techo  \n\n\n#+END_SRC\n\t\nend",
@@ -245,6 +251,8 @@ mod tests {
         "* H\n\n| a | https://x.org |\n| b | c             |\n",
         // Useless directives, one of them between two blank lines.
         "* H\n\n# noqa-next-line: ORG005\n\ntext # noqa: ORG002, ORG003\n",
+        // Pasted from Markdown.
+        "* H\n\nSee [a](https://a.org).\n\n```make\nall:\n\techo  \n```\n",
     ];
 
     /// Documents that every rule accepts, as Emacs leaves them: aligned
@@ -393,7 +401,10 @@ mod tests {
             .collect();
         assert_eq!(
             fix_order,
-            vec!["ORG003", "ORG013", "ORG018", "ORG002", "ORG004", "ORG009", "ORG012", "ORG014"]
+            vec![
+                "ORG019", "ORG003", "ORG013", "ORG018", "ORG002", "ORG004", "ORG009", "ORG012",
+                "ORG014"
+            ]
         );
     }
 
@@ -427,7 +438,10 @@ mod tests {
             .collect();
         assert_eq!(
             fixable_ids,
-            vec!["ORG002", "ORG003", "ORG004", "ORG009", "ORG012", "ORG013", "ORG018", "ORG014"]
+            vec![
+                "ORG002", "ORG003", "ORG004", "ORG009", "ORG012", "ORG013", "ORG018", "ORG019",
+                "ORG014"
+            ]
         );
     }
 }

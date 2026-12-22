@@ -11,7 +11,7 @@
 ## Architecture
 - Entry point: `src/main.rs`
 - `Document::from_content()` for tests (no file path needed)
-- Rules: `Rule` trait (check), `Fixable` trait (fix). Fixable rules return `Some(self)` from `Rule::as_fixable`. `Fixable::stage` places the fix in the pipeline (`fix_all` in `src/rules/mod.rs`): content, then whitespace, then layout, then directives (`# noqa`).
+- Rules: `Rule` trait (check), `Fixable` trait (fix). Fixable rules return `Some(self)` from `Rule::as_fixable`. `Fixable::stage` places the fix in the pipeline (`fix_all` in `src/rules/mod.rs`): syntax, then content, then whitespace, then layout, then directives (`# noqa`).
 - Rules in `src/rules/` include their own tests.
 
 ## Conventions

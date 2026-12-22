@@ -28,6 +28,7 @@ pub mod file_writer;
 pub mod inline_markup;
 pub mod line_kind;
 pub mod linter;
+pub mod markdown;
 pub mod noqa;
 pub mod output;
 pub mod plain_list;

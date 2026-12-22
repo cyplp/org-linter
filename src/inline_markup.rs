@@ -345,6 +345,34 @@ pub(crate) fn bracket_link_end(line: &str, pos: usize) -> Option<usize> {
         .map(|link| link.end)
 }
 
+/// Escape a link path as Org does (`org-link-escape`): a backslash before
+/// each bracket, after doubling the backslashes already there, so that the
+/// path cannot close the `[[...]]` link early.
+pub(crate) fn escape_link_path(path: &str) -> String {
+    let mut escaped = String::with_capacity(path.len());
+    let mut backslash_count = 0;
+
+    for ch in path.chars() {
+        if ch == '\\' {
+            backslash_count += 1;
+            continue;
+        }
+
+        let kept_backslash_count = if matches!(ch, '[' | ']') {
+            2 * backslash_count + 1
+        } else {
+            backslash_count
+        };
+        escaped.push_str(&"\\".repeat(kept_backslash_count));
+        escaped.push(ch);
+        backslash_count = 0;
+    }
+
+    // Backslashes ending the path would escape the closing bracket.
+    escaped.push_str(&"\\".repeat(2 * backslash_count));
+    escaped
+}
+
 /// Length of the link path `text` starts with, up to the bracket closing it.
 /// A path holds brackets only when escaped by a backslash.
 fn link_path_length(text: &str) -> Option<usize> {

@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use org_linter::{
     config::{discover, Config, ConfigError},
+    exclusion::ExcludedPaths,
     linter::{add_noqa_to_file, check_file, fix_file, FileError, LintOptions},
     output::QuietWhenClosed,
     rules::{all_rules, OfflineTitleResolver, RuleSettings, TitleResolver},
@@ -151,7 +152,7 @@ fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
 
     // Checked even when there is nothing to lint: a typo in a CI job must not
     // wait for the first .org file to show up.
-    let config = match load_config(cli.config.as_deref()) {
+    let (config, root) = match load_config(cli.config.as_deref()) {
         Ok(config) => config,
         Err(err) => {
             print_stderr!("{err}");
@@ -159,6 +160,13 @@ fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
         }
     };
     let options = lint_options(cli, &config);
+    let excluded = match ExcludedPaths::new(&root, &config.exclude) {
+        Ok(excluded) => excluded,
+        Err(err) => {
+            print_stderr!("{err}");
+            return Ok(ERROR_EXIT_CODE);
+        }
+    };
 
     let unknown_ids = options.unknown_rule_ids();
     if !unknown_ids.is_empty() {
@@ -181,7 +189,7 @@ fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
 
     let must_fail_on_violations = cli.check || cli.fix;
     let mut status = RunStatus::default();
-    let files = collect_files(&cli.paths, &mut status);
+    let files = collect_files(&cli.paths, &excluded, &mut status);
 
     if files.is_empty() {
         print_stderr!("No .org files found.");
@@ -202,9 +210,13 @@ fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
 
 /// The files to lint under `paths`. What cannot be looked into is reported:
 /// the files it holds are missing from the run.
-fn collect_files(paths: &[PathBuf], status: &mut RunStatus) -> Vec<PathBuf> {
+fn collect_files(
+    paths: &[PathBuf],
+    excluded: &ExcludedPaths,
+    status: &mut RunStatus,
+) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    for found in collect_org_files(paths) {
+    for found in collect_org_files(paths, excluded) {
         match found {
             Ok(file_path) => files.push(file_path),
             Err(walk_error) => status.report_error(walk_error),
@@ -214,13 +226,21 @@ fn collect_files(paths: &[PathBuf], status: &mut RunStatus) -> Vec<PathBuf> {
 }
 
 /// The configuration given with `--config`, else the one found from the
-/// current directory, else the defaults.
-fn load_config(explicit_path: Option<&Path>) -> Result<Config, ConfigError> {
-    let config_path = match explicit_path {
-        Some(path) => Some(path.to_path_buf()),
-        None => std::env::current_dir().ok().and_then(|dir| discover(&dir)),
+/// current directory, else the defaults, with the directory its paths start
+/// from. A discovered file belongs to the project it is in. One given with
+/// `--config` may be shared: it applies to the current directory.
+fn load_config(explicit_path: Option<&Path>) -> Result<(Config, PathBuf), ConfigError> {
+    let current_dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    if let Some(path) = explicit_path {
+        return Ok((Config::load(path)?, current_dir));
+    }
+
+    let Some(path) = discover(&current_dir) else {
+        return Ok((Config::default(), current_dir));
     };
-    config_path.map_or_else(|| Ok(Config::default()), |path| Config::load(&path))
+    let config = Config::load(&path)?;
+    let project_dir = path.parent().map_or(current_dir, Path::to_path_buf);
+    Ok((config, project_dir))
 }
 
 /// Command-line options complete the configuration file: ignored rules add

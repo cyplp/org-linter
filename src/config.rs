@@ -2,6 +2,7 @@
 //!
 //! ```toml
 //! ignore = ["ORG007"]
+//! exclude = ["archive/**"]
 //!
 //! [ORG003]
 //! tab_width = 4
@@ -36,6 +37,9 @@ pub struct Config {
     /// Rule IDs never run.
     #[serde(default)]
     pub ignore: Vec<String>,
+    /// Glob patterns of the paths skipped when walking directories.
+    #[serde(default)]
+    pub exclude: Vec<String>,
     #[serde(default, rename = "ORG003")]
     pub hard_tabs: HardTabsConfig,
     #[serde(default, rename = "ORG004")]
@@ -175,13 +179,14 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let path = write_config(
             dir.path(),
-            "ignore = [\"ORG007\"]\n[ORG003]\ntab_width = 4\n[ORG004]\nmax_blank_lines = 2\n\
+            "ignore = [\"ORG007\"]\nexclude = [\"archive/**\"]\n[ORG003]\ntab_width = 4\n[ORG004]\nmax_blank_lines = 2\n\
              [ORG005]\nmax_line_length = 100\n[ORG012]\ndescriptive_links = false\n\
              [ORG013]\ntimeout_secs = 5\n",
         );
 
         let expected = Config {
             ignore: vec!["ORG007".to_string()],
+            exclude: vec!["archive/**".to_string()],
             hard_tabs: HardTabsConfig { tab_width: Some(4) },
             blank_lines: BlankLinesConfig {
                 max_blank_lines: Some(2),

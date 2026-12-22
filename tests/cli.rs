@@ -148,6 +148,51 @@ fn config_file_is_found_from_a_subdirectory() {
 }
 
 #[test]
+fn excluded_paths_are_relative_to_the_discovered_config() {
+    let dir = TempDir::new().unwrap();
+    let archive_dir = dir.path().join("notes").join("archive");
+    fs::create_dir_all(&archive_dir).unwrap();
+    fs::write(archive_dir.join("old.org"), "* H  \n").unwrap();
+    fs::write(dir.path().join("notes").join("new.org"), "* H  \n").unwrap();
+    fs::write(
+        dir.path().join(".org-linter.toml"),
+        "exclude = [\"notes/archive/**\"]\n",
+    )
+    .unwrap();
+
+    let from_root = run_linter_in(dir.path(), &["."]);
+    let from_subdirectory = run_linter_in(&dir.path().join("notes"), &["."]);
+
+    assert_eq!(
+        [stdout_of(&from_root), stdout_of(&from_subdirectory)],
+        [
+            "./notes/new.org:1: [ORG002] Trailing whitespace\n",
+            "./new.org:1: [ORG002] Trailing whitespace\n",
+        ]
+    );
+}
+
+#[test]
+fn invalid_exclude_pattern_is_a_usage_error() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("notes.org"), "* H\n").unwrap();
+    fs::write(dir.path().join(".org-linter.toml"), "exclude = [\"a[\"]\n").unwrap();
+
+    let output = run_linter_in(dir.path(), &["--check", "."]);
+
+    assert_eq!(
+        (
+            output.status.code(),
+            String::from_utf8(output.stderr).unwrap()
+        ),
+        (
+            Some(2),
+            "invalid exclude pattern 'a[': unclosed character class; missing ']'\n".to_string()
+        )
+    );
+}
+
+#[test]
 fn config_file_sets_rule_parameters() {
     let dir = TempDir::new().unwrap();
     fs::write(

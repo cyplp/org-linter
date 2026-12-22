@@ -90,6 +90,9 @@ Every setting is optional:
 # Rules never run (the --ignore option adds to this list)
 ignore = ["ORG007"]
 
+# Paths skipped when walking directories
+exclude = ["archive/**", "node_modules", "*.generated.org"]
+
 [ORG003]
 tab_width = 4           # default: 8, like Org mode; tabs become spaces up to
                         # the next tab stop with --fix
@@ -106,6 +109,12 @@ descriptive_links = false   # default: true, like org-link-descriptive
 [ORG013]
 timeout_secs = 5        # default: 3, to fetch page titles with --fix
 ```
+
+`exclude` takes glob patterns, close to those of `.gitignore`. A pattern
+without a slash matches at any depth, any other from the directory of
+`.org-linter.toml` (or from the current one with `--config`). An excluded
+directory is skipped with all that it holds. A file named on the command line
+is always linted.
 
 An unknown key or an unreadable file is an error (exit status `2`), so a typo
 does not silently fall back to the defaults.
@@ -287,6 +296,7 @@ cargo run -- --check path/to/file.org
 - `src/main.rs`: CLI entry point (clap).
 - `src/linter.rs`: checks, fixes and `noqa` insertion for a single file.
 - `src/file_writer.rs`: writes a file back without ever truncating it.
+- `src/exclusion.rs`: tells which paths the configuration excludes.
 - `src/walker.rs`: collects `.org` files from paths.
 - `src/inline_markup.rs`: finds links, code, LaTeX... inside a line.
 - `src/noqa.rs`: parses `# noqa` comments.

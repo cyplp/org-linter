@@ -1,5 +1,6 @@
 pub mod config;
 pub mod document;
+pub mod exclusion;
 pub mod file_writer;
 pub mod inline_markup;
 pub mod line_kind;

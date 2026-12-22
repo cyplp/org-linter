@@ -5,6 +5,8 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
+use crate::exclusion::ExcludedPaths;
+
 /// A path the walk could not look into: the `.org` files behind it are
 /// missing from the run.
 #[derive(Debug)]
@@ -35,14 +37,17 @@ impl std::error::Error for WalkError {}
 
 /// Collect the files to lint, with the entries that could not be looked
 /// into: every given file, whatever its name, and the `.org` files of every
-/// given directory, sorted by name.
+/// given directory, sorted by name, except the excluded ones.
 ///
 /// A file reached several ways is returned once, under its first path.
-pub fn collect_org_files(paths: &[PathBuf]) -> Vec<Result<PathBuf, WalkError>> {
+pub fn collect_org_files(
+    paths: &[PathBuf],
+    excluded: &ExcludedPaths,
+) -> Vec<Result<PathBuf, WalkError>> {
     let mut seen_files = HashSet::new();
     paths
         .iter()
-        .flat_map(|path| walk(path))
+        .flat_map(|path| walk(path, excluded))
         .filter(|found| match found {
             Ok(file_path) => seen_files.insert(file_identity(file_path)),
             Err(_) => true,
@@ -55,17 +60,27 @@ fn file_identity(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-fn walk(path: &Path) -> Vec<Result<PathBuf, WalkError>> {
+fn walk(path: &Path, excluded: &ExcludedPaths) -> Vec<Result<PathBuf, WalkError>> {
     if path.is_file() {
         return vec![Ok(path.to_path_buf())];
     }
+
+    let exclusion = excluded.under(path);
+    let is_hidden_by_exclusion = |error: &walkdir::Error| {
+        error
+            .path()
+            .is_some_and(|error_path| exclusion.is_excluded(error_path))
+    };
 
     WalkDir::new(path)
         .follow_links(true)
         // The order of the file system changes from one machine to another.
         .sort_by_file_name()
         .into_iter()
+        // Excluded directories are not even opened: they may be large.
+        .filter_entry(|entry| !exclusion.is_excluded(entry.path()))
         .filter_map(|found| match found {
+            Err(cause) if is_hidden_by_exclusion(&cause) => None,
             Ok(entry) => is_org_file(&entry).then(|| Ok(entry.into_path())),
             Err(cause) => can_hide_org_files(&cause).then(|| {
                 Err(WalkError {
@@ -112,10 +127,14 @@ mod tests {
 
     /// The files found under `paths`, and the errors met on the way.
     fn collect(paths: &[&Path]) -> (Vec<PathBuf>, Vec<String>) {
+        collect_except(&ExcludedPaths::default(), paths)
+    }
+
+    fn collect_except(excluded: &ExcludedPaths, paths: &[&Path]) -> (Vec<PathBuf>, Vec<String>) {
         let paths: Vec<PathBuf> = paths.iter().map(|path| path.to_path_buf()).collect();
         let mut files = Vec::new();
         let mut errors = Vec::new();
-        for found in collect_org_files(&paths) {
+        for found in collect_org_files(&paths, excluded) {
             match found {
                 Ok(file_path) => files.push(file_path),
                 Err(walk_error) => errors.push(walk_error.to_string()),
@@ -210,6 +229,34 @@ mod tests {
         fs::write(dir.path().join(".#b.org"), "me@host.123:456").unwrap();
 
         assert_eq!(collect(&[dir.path()]), (vec![file_path], vec![]));
+    }
+
+    #[test]
+    fn excluded_paths_are_skipped_unless_given_as_files() {
+        let dir = TempDir::new().unwrap();
+        let archive_dir = dir.path().join("archive");
+        fs::create_dir(&archive_dir).unwrap();
+        let old_path = archive_dir.join("old.org");
+        let notes_path = dir.path().join("notes.org");
+        fs::write(&old_path, "* H\n").unwrap();
+        fs::write(&notes_path, "* H\n").unwrap();
+        let excluded = ExcludedPaths::new(dir.path(), &["archive".to_string()]).unwrap();
+
+        let results =
+            [dir.path(), &archive_dir, &old_path].map(|path| collect_except(&excluded, &[path]));
+
+        let expected = [vec![notes_path], vec![], vec![old_path]];
+        assert_eq!(results, expected.map(|files| (files, vec![])));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn errors_in_excluded_paths_are_not_reported() {
+        let dir = TempDir::new().unwrap();
+        std::os::unix::fs::symlink("nowhere.org", dir.path().join("moved.org")).unwrap();
+        let excluded = ExcludedPaths::new(dir.path(), &["moved.org".to_string()]).unwrap();
+
+        assert_eq!(collect_except(&excluded, &[dir.path()]), (vec![], vec![]));
     }
 
     #[test]

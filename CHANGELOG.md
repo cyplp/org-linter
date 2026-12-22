@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
   code blocks to Org.
 - ORG020 reports the `:ID:` and `:CUSTOM_ID:` set several times in a file.
 - ORG021 reports the `[[#custom-id]]` and `[[*Title]]` links that lead nowhere.
+- ORG022 reports the links to files that do not exist.
+
+### Changed
+
+- Library: `all_rules` takes `RulePorts` instead of a title resolver.
 
 ### Fixed
 

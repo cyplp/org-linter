@@ -1,7 +1,6 @@
 use super::{FixStage, Fixable, Rule};
 use crate::{
     document::Document,
-    line_kind::LineKind,
     markdown::{find_fences, markdown_spans, Fence, MarkdownKind},
     noqa::NoqaMap,
     violation::Violation,
@@ -13,14 +12,6 @@ use crate::{
 /// links are not links, and the content of a fenced block is text. The fix
 /// converts what has the same meaning in Org, and leaves the rest to the user.
 pub struct MarkdownSyntax;
-
-/// Lines where Org reads markup. Keywords, planning and properties hold data.
-fn has_org_markup(kind: LineKind) -> bool {
-    matches!(
-        kind,
-        LineKind::Text | LineKind::TableRow | LineKind::Heading { .. }
-    )
-}
 
 fn is_in_fence(fences: &[Fence], line_idx: usize) -> bool {
     // The fences are sorted: only the last one started can hold the line.
@@ -65,7 +56,7 @@ impl Rule for MarkdownSyntax {
             .iter()
             .enumerate()
             .filter(|&(line_idx, _)| {
-                has_org_markup(line_kinds[line_idx]) && !is_in_fence(&fences, line_idx)
+                line_kinds[line_idx].is_org_text() && !is_in_fence(&fences, line_idx)
             })
             .flat_map(|(line_idx, line)| {
                 markdown_spans(line).into_iter().map(move |span| {
@@ -101,7 +92,7 @@ impl Fixable for MarkdownSyntax {
         let mut count = 0;
 
         for (line_idx, line) in doc.lines.iter_mut().enumerate() {
-            if !has_org_markup(line_kinds[line_idx])
+            if !line_kinds[line_idx].is_org_text()
                 || is_in_fence(&fences, line_idx)
                 || is_disabled(line_idx)
             {
@@ -130,8 +121,7 @@ impl Fixable for MarkdownSyntax {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rules::{all_rules, fix_all, OfflineTitleResolver, RuleSettings};
-    use std::sync::Arc;
+    use crate::rules::{all_rules, fix_all, RulePorts, RuleSettings};
 
     fn fixed(content: &str) -> (usize, String) {
         let mut document = Document::from_content(content);
@@ -216,7 +206,7 @@ mod tests {
     fn fixing_all_rules_keeps_code_and_links_whole() {
         let content = "* H\n\n[a](https://a.org), [b](#b)\n\n```make\nall:\n\techo  \n\n\n```\n";
         let mut document = Document::from_content(content);
-        let rules = all_rules(&RuleSettings::default(), Arc::new(OfflineTitleResolver));
+        let rules = all_rules(&RuleSettings::default(), RulePorts::default());
 
         fix_all(&rules, &mut document);
 

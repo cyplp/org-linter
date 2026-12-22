@@ -55,6 +55,15 @@ impl LineKind {
         matches!(self, LineKind::Comment | LineKind::NoqaDirective)
     }
 
+    /// Lines where Org reads markup, such as links. Keywords, planning and
+    /// properties hold data.
+    pub fn is_org_text(self) -> bool {
+        matches!(
+            self,
+            LineKind::Text | LineKind::TableRow | LineKind::Heading { .. }
+        )
+    }
+
     /// Lines of verbatim blocks: rules must neither interpret nor rewrite
     /// them. The `#+BEGIN_`/`#+END_` lines are included, their header
     /// arguments are not Org text either.

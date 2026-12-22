@@ -3,16 +3,14 @@
 //! To check a document, run the rules on it:
 //!
 //! ```
-//! use std::sync::Arc;
-//!
 //! use org_linter::document::Document;
-//! use org_linter::rules::{all_rules, OfflineTitleResolver, RuleSettings};
+//! use org_linter::rules::{all_rules, RulePorts, RuleSettings};
 //! use org_linter::violation::Violation;
 //!
 //! let content = "* Heading\n\nTrailing space \n";
 //! let document = Document::from_content(content);
 //!
-//! let rules = all_rules(&RuleSettings::default(), Arc::new(OfflineTitleResolver));
+//! let rules = all_rules(&RuleSettings::default(), RulePorts::default());
 //! let violations: Vec<Violation> = rules.iter().flat_map(|rule| rule.check(&document)).collect();
 //!
 //! assert_eq!(violations, [Violation::new("ORG002", 3, "Trailing whitespace")]);
@@ -24,6 +22,7 @@
 pub mod config;
 pub mod document;
 pub mod exclusion;
+pub mod file_locator;
 pub mod file_writer;
 pub mod heading;
 pub mod inline_markup;

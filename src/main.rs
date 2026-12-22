@@ -12,7 +12,7 @@ use org_linter::{
     exclusion::ExcludedPaths,
     linter::{add_noqa_to_file, check_file, fix_file, prefetch_titles, FileError, LintOptions},
     output::QuietWhenClosed,
-    rules::{all_rules, OfflineTitleResolver, RuleSettings, TitleResolver},
+    rules::{all_rules, OfflineTitleResolver, RulePorts, RuleSettings, TitleResolver},
     title_resolver::{HttpTitleResolver, DEFAULT_TITLE_TIMEOUT},
     violation::Violation,
     walker::collect_org_files,
@@ -428,7 +428,7 @@ fn print_org_stats_table(counts: &HashMap<String, usize>, out: &mut impl Write) 
 fn print_rules(out: &mut impl Write) -> io::Result<()> {
     writeln!(out, "{:<8} Description", "ID")?;
     writeln!(out, "{}", "-".repeat(60))?;
-    let mut rules = all_rules(&RuleSettings::default(), Arc::new(OfflineTitleResolver));
+    let mut rules = all_rules(&RuleSettings::default(), RulePorts::default());
     // ORG014 comes last in the registry, since it audits the others.
     rules.sort_by(|rule_a, rule_b| rule_a.id().cmp(rule_b.id()));
 

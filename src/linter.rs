@@ -6,13 +6,14 @@ use std::sync::Arc;
 
 use crate::{
     document::Document,
+    file_locator::DiskFileLocator,
     file_writer::replace_content,
     line_kind::element_starts,
     noqa::{is_next_line_directive, NoqaMap, FILE_DIRECTIVE, NEXT_LINE_DIRECTIVE},
     plain_list::{indent_width, item_content_indent, previous_items},
     rules::{
-        all_rules, fix_all, fixable_bare_urls, OfflineTitleResolver, Rule, RuleSettings,
-        TitleResolver, BARE_URL_ID, NOQA_USAGE_ID,
+        all_rules, fix_all, fixable_bare_urls, FileLocator, OfflineTitleResolver, Rule, RulePorts,
+        RuleSettings, TitleResolver, UnknownFiles, BARE_URL_ID, NOQA_USAGE_ID,
     },
     violation::Violation,
 };
@@ -42,8 +43,17 @@ impl Default for LintOptions {
 }
 
 impl LintOptions {
+    /// Every rule, whatever the file: enough to know their IDs.
     fn all_rules(&self) -> Vec<Box<dyn Rule>> {
-        all_rules(&self.settings, Arc::clone(&self.title_resolver))
+        self.all_rules_with(Arc::new(UnknownFiles))
+    }
+
+    fn all_rules_with(&self, file_locator: Arc<dyn FileLocator>) -> Vec<Box<dyn Rule>> {
+        let ports = RulePorts {
+            title_resolver: Arc::clone(&self.title_resolver),
+            file_locator,
+        };
+        all_rules(&self.settings, ports)
     }
 
     fn is_rule_enabled(&self, rule_id: &str) -> bool {
@@ -86,8 +96,9 @@ impl LintOptions {
             .collect()
     }
 
-    fn enabled_rules(&self) -> Vec<Box<dyn Rule>> {
-        self.all_rules()
+    /// The rules to run on the file at `path`.
+    fn enabled_rules(&self, path: &Path) -> Vec<Box<dyn Rule>> {
+        self.all_rules_with(Arc::new(DiskFileLocator::for_document(path)))
             .into_iter()
             .filter(|rule| self.is_rule_enabled(rule.id()))
             .collect()
@@ -127,10 +138,10 @@ impl LintResult {
 
 /// Violations of the enabled rules that no `# noqa` silences: those that
 /// `--check` reports, and that `--add-noqa` silences.
-fn active_violations(doc: &Document, options: &LintOptions) -> Vec<Violation> {
+fn active_violations(path: &Path, doc: &Document, options: &LintOptions) -> Vec<Violation> {
     let noqa = NoqaMap::from_lines(&doc.lines);
     options
-        .enabled_rules()
+        .enabled_rules(path)
         .iter()
         .flat_map(|rule| {
             rule.check(doc)
@@ -144,7 +155,7 @@ fn active_violations(doc: &Document, options: &LintOptions) -> Vec<Violation> {
 /// Pass an empty slice to run all rules.
 pub fn check_file(path: &Path, options: &LintOptions) -> Result<LintResult, FileError> {
     let doc = Document::from_path(path).map_err(FileError::Read)?;
-    let mut violations = active_violations(&doc, options);
+    let mut violations = active_violations(path, &doc, options);
     // Read the file from top to bottom: file-level violations first, then by
     // line. The sort is stable, so rules keep their order on a same line.
     violations.sort_by_key(|violation| violation.line);
@@ -175,7 +186,7 @@ pub fn prefetch_titles(paths: &[PathBuf], options: &LintOptions) {
 /// Returns the number of fixes applied.
 pub fn fix_file(path: &Path, options: &LintOptions) -> Result<usize, FileError> {
     let mut doc = Document::from_path(path).map_err(FileError::Read)?;
-    let total = fix_all(&options.enabled_rules(), &mut doc);
+    let total = fix_all(&options.enabled_rules(path), &mut doc);
 
     if total > 0 {
         replace_content(path, &doc.content()).map_err(FileError::Write)?;
@@ -188,7 +199,7 @@ pub fn fix_file(path: &Path, options: &LintOptions) -> Result<usize, FileError> 
 /// directive at the top of the file. Returns the number of lines modified.
 pub fn add_noqa_to_file(path: &Path, options: &LintOptions) -> Result<usize, FileError> {
     let mut doc = Document::from_path(path).map_err(FileError::Read)?;
-    let mut violations = active_violations(&doc, options);
+    let mut violations = active_violations(path, &doc, options);
     // A useless `# noqa` is to be removed, not silenced by another one.
     violations.retain(|violation| violation.rule != NOQA_USAGE_ID);
     if violations.is_empty() {
@@ -370,7 +381,7 @@ mod tests {
             ..LintOptions::default()
         };
         let enabled_ids: Vec<String> = options
-            .enabled_rules()
+            .enabled_rules(Path::new("notes.org"))
             .iter()
             .map(|rule| rule.id().to_string())
             .collect();

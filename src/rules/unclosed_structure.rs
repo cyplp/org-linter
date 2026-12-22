@@ -227,8 +227,7 @@ impl Rule for UnclosedStructure {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rules::{all_rules, fix_all, OfflineTitleResolver, RuleSettings};
-    use std::sync::Arc;
+    use crate::rules::{all_rules, fix_all, RulePorts, RuleSettings};
 
     /// Violations as `(line, message)`.
     fn violations(src: &str) -> Vec<(usize, String)> {
@@ -308,7 +307,7 @@ mod tests {
     fn fixes_leave_the_code_of_a_cut_block_untouched() {
         let content = "* H\n\n#+BEGIN_SRC make\n* a\n\tb  \n\n\n\n#+END_SRC\n";
         let mut document = Document::from_content(content);
-        let rules = all_rules(&RuleSettings::default(), Arc::new(OfflineTitleResolver));
+        let rules = all_rules(&RuleSettings::default(), RulePorts::default());
 
         let fix_count = fix_all(&rules, &mut document);
 

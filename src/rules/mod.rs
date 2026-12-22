@@ -66,11 +66,10 @@ fn fixables_in_stage_order(rules: &[Box<dyn Rule>]) -> Vec<&dyn Fixable> {
 /// changes something. Returns the number of fixes applied.
 ///
 /// ```
-/// use std::sync::Arc;
 /// use org_linter::document::Document;
-/// use org_linter::rules::{all_rules, fix_all, OfflineTitleResolver, RuleSettings};
+/// use org_linter::rules::{all_rules, fix_all, RulePorts, RuleSettings};
 ///
-/// let rules = all_rules(&RuleSettings::default(), Arc::new(OfflineTitleResolver));
+/// let rules = all_rules(&RuleSettings::default(), RulePorts::default());
 /// let content = "* H\n\n|a|b|  \n";
 /// let mut document = Document::from_content(content);
 ///
@@ -109,6 +108,7 @@ fn fix_once(fixables: &[&dyn Fixable], doc: &mut Document) -> usize {
 mod bare_url;
 mod duplicate_identifiers;
 mod file_ends_newline;
+mod file_links;
 mod first_line_heading;
 mod hard_tabs;
 mod has_heading;
@@ -131,6 +131,7 @@ mod unclosed_structure;
 pub use bare_url::{fixable_bare_urls, BareUrl, OfflineTitleResolver, TitleResolver, BARE_URL_ID};
 pub use duplicate_identifiers::DuplicateIdentifiers;
 pub use file_ends_newline::FileEndsNewline;
+pub use file_links::{FileLinks, FileLocator, UnknownFiles};
 pub use first_line_heading::FirstLineHeading;
 pub use hard_tabs::HardTabs;
 pub use has_heading::HasHeading;
@@ -176,18 +177,34 @@ impl Default for RuleSettings {
     }
 }
 
+/// What rules need from outside the document: whether it comes from the network
+/// or the disk is the choice of the caller. By default, from neither.
+#[derive(Clone)]
+pub struct RulePorts {
+    /// Titles of the pages that ORG013 links.
+    pub title_resolver: Arc<dyn TitleResolver>,
+    /// Files that the links checked by ORG022 lead to.
+    pub file_locator: Arc<dyn FileLocator>,
+}
+
+impl Default for RulePorts {
+    fn default() -> Self {
+        Self {
+            title_resolver: Arc::new(OfflineTitleResolver),
+            file_locator: Arc::new(UnknownFiles),
+        }
+    }
+}
+
 /// Build the ordered list of all rules, the single rule registry.
-///
-/// `resolver` gives ORG013 the titles of the pages it links: whether they
-/// come from the network is the choice of the caller.
-pub fn all_rules(settings: &RuleSettings, resolver: Arc<dyn TitleResolver>) -> Vec<Box<dyn Rule>> {
-    let mut rules = text_rules(settings, Arc::clone(&resolver));
-    rules.push(Box::new(NoqaUsage::new(text_rules(settings, resolver))));
+pub fn all_rules(settings: &RuleSettings, ports: RulePorts) -> Vec<Box<dyn Rule>> {
+    let mut rules = text_rules(settings, ports.clone());
+    rules.push(Box::new(NoqaUsage::new(text_rules(settings, ports))));
     rules
 }
 
 /// The rules about the text itself, whose violations `# noqa` may silence.
-fn text_rules(settings: &RuleSettings, resolver: Arc<dyn TitleResolver>) -> Vec<Box<dyn Rule>> {
+fn text_rules(settings: &RuleSettings, ports: RulePorts) -> Vec<Box<dyn Rule>> {
     vec![
         Box::new(HeadingIncrement),
         Box::new(TrailingSpaces),
@@ -209,7 +226,7 @@ fn text_rules(settings: &RuleSettings, resolver: Arc<dyn TitleResolver>) -> Vec<
         Box::new(TableFormat {
             has_descriptive_links: settings.has_descriptive_links,
         }),
-        Box::new(BareUrl::new(resolver)),
+        Box::new(BareUrl::new(ports.title_resolver)),
         Box::new(UnclosedStructure),
         Box::new(PlanningPosition),
         Box::new(PropertyDrawerPosition),
@@ -217,6 +234,7 @@ fn text_rules(settings: &RuleSettings, resolver: Arc<dyn TitleResolver>) -> Vec<
         Box::new(MarkdownSyntax),
         Box::new(DuplicateIdentifiers),
         Box::new(InternalLinks),
+        Box::new(FileLinks::new(ports.file_locator)),
     ]
 }
 
@@ -309,7 +327,7 @@ mod tests {
     ];
 
     fn offline_rules() -> Vec<Box<dyn Rule>> {
-        all_rules(&RuleSettings::default(), Arc::new(OfflineTitleResolver))
+        all_rules(&RuleSettings::default(), RulePorts::default())
     }
 
     #[test]

@@ -196,6 +196,7 @@ org-linter --stats ~/notes
 | ORG019 | Markdown links, bold and code blocks must be written in Org syntax        |    ✓    |
 | ORG020 | Each `ID` and `CUSTOM_ID` must be set only once in a file                 |         |
 | ORG021 | Links to a heading or a `CUSTOM_ID` of the file must lead to one          |         |
+| ORG022 | Links to files must lead to an existing one                               |         |
 
 ### ORG003 and property values
 
@@ -283,6 +284,13 @@ ORG021 checks `[[#custom-id]]` and `[[*Title]]` links, ignoring case like Org. I
 leaves the others alone: `[[text]]` may lead to any text, `[[id:...]]` to another
 file. It reports nothing in a file with `#+INCLUDE`, since the included files may
 hold the targets.
+
+### ORG022 and missing files
+
+ORG022 looks for files from the directory of the document, as Emacs does. It
+does not check remote files (`/ssh:host:/path`), attachments, nor paths with an
+environment variable. It also accepts a link right below `#+RESULTS:`: running the
+source block creates the file again.
 
 ### org-roam notes
 
@@ -375,6 +383,8 @@ cp /tmp/agenda.org agenda.fixed
 - `src/lib.rs`: the library behind the command, with an example of its use.
 - `src/config.rs`: reads `.org-linter.toml`.
 - `src/linter.rs`: checks, fixes and `noqa` insertion for a single file.
+- `src/file_locator.rs`: tells which files exist. Rules get it through the
+  `FileLocator` trait.
 - `src/file_writer.rs`: writes a file back without ever truncating it.
 - `src/exclusion.rs`: tells which paths the configuration excludes.
 - `src/walker.rs`: collects `.org` files from paths.

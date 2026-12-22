@@ -96,14 +96,6 @@ fn has_inclusion(doc: &Document, kinds: &[LineKind]) -> bool {
     })
 }
 
-/// Lines where Org reads links.
-fn has_org_links(kind: LineKind) -> bool {
-    matches!(
-        kind,
-        LineKind::Text | LineKind::TableRow | LineKind::Heading { .. }
-    )
-}
-
 impl Rule for InternalLinks {
     fn id(&self) -> &str {
         "ORG021"
@@ -122,7 +114,7 @@ impl Rule for InternalLinks {
         doc.lines
             .iter()
             .enumerate()
-            .filter(|&(line_idx, _)| has_org_links(kinds[line_idx]))
+            .filter(|&(line_idx, _)| kinds[line_idx].is_org_text())
             .flat_map(|(line_idx, line)| {
                 link_paths(line)
                     .into_iter()

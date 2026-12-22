@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use org_linter::linter::{check_file, fix_file, LintOptions};
-use org_linter::rules::all_rules;
+use org_linter::rules::{all_rules, RulePorts};
 use tempfile::TempDir;
 
 fn fixtures_dir() -> PathBuf {
@@ -98,7 +98,7 @@ fn clean_fixtures_are_not_modified() {
 #[test]
 fn fix_leaves_nothing_to_fix() {
     let options = LintOptions::default();
-    let fixable_ids: Vec<String> = all_rules(&options.settings, options.title_resolver.clone())
+    let fixable_ids: Vec<String> = all_rules(&options.settings, RulePorts::default())
         .iter()
         .filter(|rule| rule.as_fixable().is_some())
         .map(|rule| rule.id().to_string())

@@ -718,6 +718,28 @@ fn stats_prints_org_table_sorted_by_count() {
 }
 
 #[test]
+fn linked_files_are_looked_for_from_the_document() {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir(dir.path().join("notes")).unwrap();
+    fs::write(dir.path().join("image.png"), "").unwrap();
+    fs::write(
+        dir.path().join("notes/a.org"),
+        "[[file:../image.png]]\n[[file:image.png]]\n",
+    )
+    .unwrap();
+
+    let output = run_linter_in(
+        dir.path(),
+        &["--check", "--select", "ORG022", "notes/a.org"],
+    );
+
+    assert_eq!(
+        stdout_of(&output),
+        "notes/a.org:2: [ORG022] Link to a missing file: image.png\n"
+    );
+}
+
+#[test]
 fn list_rules_shows_every_rule() {
     let output = run_linter(&["--list-rules"]);
 
@@ -726,7 +748,7 @@ fn list_rules_shows_every_rule() {
         .skip(2)
         .map(|line| line.split_whitespace().next().unwrap().to_string())
         .collect();
-    let expected: Vec<String> = (1..=21).map(|number| format!("ORG{number:03}")).collect();
+    let expected: Vec<String> = (1..=22).map(|number| format!("ORG{number:03}")).collect();
     assert_eq!(rule_ids, expected);
 }
 

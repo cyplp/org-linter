@@ -326,6 +326,32 @@ fn is_node_property(line: &str) -> bool {
     key_and_colon.len() > 1 && key_and_colon.ends_with(':')
 }
 
+/// Byte offset of the value of the property that `line`, of kind `kind`,
+/// sets: `:KEY: value` in a drawer, or `#+PROPERTY: KEY value` for the whole
+/// file. Length of the line when the value is empty, `None` when the line
+/// sets no property.
+pub fn property_value_start(line: &str, kind: LineKind) -> Option<usize> {
+    let key_and_value = match kind {
+        LineKind::Property => line,
+        LineKind::Directive => strip_property_keyword(line)?,
+        _ => return None,
+    };
+
+    let key_start = key_and_value.trim_start();
+    let after_key = key_start
+        .find(char::is_whitespace)
+        .map_or("", |key_len| &key_start[key_len..]);
+    Some(line.len() - after_key.trim_start().len())
+}
+
+fn strip_property_keyword(line: &str) -> Option<&str> {
+    let (keyword, value) = line.split_once(':')?;
+    keyword
+        .trim_start()
+        .eq_ignore_ascii_case("#+PROPERTY")
+        .then_some(value)
+}
+
 /// Mark the `:KEY: value` lines of a property drawer. A line of another
 /// form keeps its kind: Org then no longer reads the drawer as properties,
 /// but its `:KEY: value` lines are still meant as data.

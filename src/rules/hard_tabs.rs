@@ -1,7 +1,12 @@
 use unicode_width::UnicodeWidthChar;
 
 use super::{FixStage, Fixable, Rule};
-use crate::{document::Document, noqa::NoqaMap, violation::Violation};
+use crate::{
+    document::Document,
+    line_kind::{property_value_start, LineKind},
+    noqa::NoqaMap,
+    violation::Violation,
+};
 
 /// Org mode forces `tab-width` to 8 in its buffers.
 pub const DEFAULT_TAB_WIDTH: usize = 8;
@@ -37,6 +42,14 @@ fn expand_tabs(line: &str, tab_width: usize) -> String {
         }
     }
     expanded
+}
+
+/// Expand the tabs of a line, except those of a property value: Org returns
+/// it as written (`org-entry-get`), so expanding them would change the data.
+fn fixed_line(line: &str, kind: LineKind, tab_width: usize) -> String {
+    let layout_end = property_value_start(line, kind).unwrap_or(line.len());
+    let (layout, value) = line.split_at(layout_end);
+    expand_tabs(layout, tab_width) + value
 }
 
 impl Rule for HardTabs {
@@ -76,8 +89,13 @@ impl Fixable for HardTabs {
         for (line_idx, line) in doc.lines.iter_mut().enumerate() {
             let is_fixable = !line_kinds[line_idx].is_verbatim()
                 && !noqa.is_disabled(self.id(), Some(line_idx + 1));
-            if is_fixable && line.contains('\t') {
-                *line = expand_tabs(line, self.tab_width);
+            if !is_fixable {
+                continue;
+            }
+
+            let fixed = fixed_line(line, line_kinds[line_idx], self.tab_width);
+            if fixed != *line {
+                *line = fixed;
                 count += 1;
             }
         }
@@ -129,6 +147,41 @@ mod tests {
     #[test]
     fn fix_counts_wide_characters_as_two_columns() {
         assert_eq!(expanded("日本\tx\n", 8), vec!["日本    x"]);
+    }
+
+    #[test]
+    fn fix_keeps_property_values_as_written() {
+        let mut document = doc("* H\n:PROPERTIES:\n:NOTE:\ta\tb\n:RAW: c\td\n:EMPTY:\t\n:END:\n");
+
+        let fix_count = HardTabs::default().fix(&mut document, &NoqaMap::default());
+
+        // The tabs left in the values are still reported: they are fixed by
+        // hand, or silenced when they are meant.
+        let expected_content = "* H\n:PROPERTIES:\n:NOTE:  a\tb\n:RAW: c\td\n:EMPTY: \n:END:\n";
+        let expected_violations = vec![
+            Violation::new("ORG003", 3, "Hard tab character found"),
+            Violation::new("ORG003", 4, "Hard tab character found"),
+        ];
+        assert_eq!(
+            (
+                fix_count,
+                document.content(),
+                HardTabs::default().check(&document)
+            ),
+            (2, expected_content.to_string(), expected_violations)
+        );
+    }
+
+    #[test]
+    fn fix_keeps_property_keyword_values_as_written() {
+        let content = "#+PROPERTY:\tNOTE\ta\tb\n#+property: RAW c\td\n#+TITLE: e\tf\n";
+
+        let expected = vec![
+            "#+PROPERTY:     NOTE    a\tb",
+            "#+property: RAW c\td",
+            "#+TITLE: e      f",
+        ];
+        assert_eq!(expanded(content, 8), expected);
     }
 
     #[test]

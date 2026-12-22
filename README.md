@@ -157,6 +157,14 @@ org-linter --stats ~/notes
 | ORG012 | Table columns must have uniform width with at least one space of padding  |    ✓    |
 | ORG013 | HTTP/HTTPS URLs must be wrapped in Org link markup                        |    ✓    |
 
+### ORG003 and property values
+
+`--fix` leaves the tabs inside the value of a property (`:NOTE: a<TAB>b` or
+`#+PROPERTY: NOTE a<TAB>b`), which Org returns as written: replacing them
+would change the data. They are still reported. When they are intended,
+silence them with a `# noqa-next-line: ORG003` above the heading, or above
+the `#+PROPERTY` line.
+
 ### ORG012 and Emacs
 
 ORG012 accepts tables aligned by Emacs (`C-c C-c`), whatever side their

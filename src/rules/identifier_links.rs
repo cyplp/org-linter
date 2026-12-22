@@ -1,7 +1,12 @@
 use std::sync::Arc;
 
 use super::Rule;
-use crate::{document::Document, inline_markup::link_paths, violation::Violation};
+use crate::{
+    document::Document,
+    identifiers::{find_identifiers, IdentifierKey},
+    inline_markup::link_paths,
+    violation::Violation,
+};
 
 pub const IDENTIFIER_LINKS_ID: &str = "ORG031";
 
@@ -54,16 +59,24 @@ impl IdentifierLinks {
     pub fn new(index: Arc<dyn IdentifierIndex>) -> Self {
         Self { index }
     }
-}
 
-/// ID that a link leads to, without what to look for from there (`::*Title`).
-fn linked_id(link_path: &str) -> Option<&str> {
-    let id = link_path
-        .strip_prefix(ID_LINK_PREFIX)?
-        .split("::")
-        .next()?
-        .trim();
-    (!id.is_empty()).then_some(id)
+    /// The ID that nothing sets, if the link leads to one. `own_ids` are those
+    /// of the document, in lowercase.
+    fn missing_id<'link>(&self, link_path: &'link str, own_ids: &[String]) -> Option<&'link str> {
+        let target = link_path.strip_prefix(ID_LINK_PREFIX)?.trim();
+        // What follows is to be looked for from there (`::*Title`), unless the
+        // ID itself holds `::`: Emacs tries both (`org-id-open`).
+        let id = target.split("::").next()?.trim();
+        if id.is_empty() {
+            return None;
+        }
+
+        let has_target = [id, target].iter().any(|candidate| {
+            // Emacs only ignores case in the file of the link.
+            own_ids.contains(&candidate.to_lowercase()) || self.index.can_have_target(candidate)
+        });
+        (!has_target).then_some(id)
+    }
 }
 
 impl Rule for IdentifierLinks {
@@ -76,6 +89,12 @@ impl Rule for IdentifierLinks {
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
         let kinds = doc.line_kinds();
+        let own_ids: Vec<String> = find_identifiers(&doc.lines, &kinds)
+            .into_iter()
+            .filter(|identifier| identifier.key == IdentifierKey::Id)
+            .map(|identifier| identifier.value.to_lowercase())
+            .collect();
+
         doc.lines
             .iter()
             .enumerate()
@@ -83,8 +102,7 @@ impl Rule for IdentifierLinks {
             .flat_map(|(line_idx, line)| {
                 link_paths(line)
                     .iter()
-                    .filter_map(|link_path| linked_id(link_path))
-                    .filter(|id| !self.index.can_have_target(id))
+                    .filter_map(|link_path| self.missing_id(link_path, &own_ids))
                     .map(|id| {
                         let message = format!("Link to an unknown ID: {id}");
                         Violation::new(self.id(), line_idx + 1, message)
@@ -107,16 +125,16 @@ impl Rule for IdentifierLinks {
 mod tests {
     use super::*;
 
-    /// All the notes are read, and only one has an ID.
-    struct SingleId;
+    /// All the notes are read, and no other ID is found.
+    struct TwoIds;
 
-    impl IdentifierIndex for SingleId {
+    impl IdentifierIndex for TwoIds {
         fn location_in_previous_file(&self, _id: &str) -> Option<IdentifierLocation> {
             None
         }
 
         fn can_have_target(&self, id: &str) -> bool {
-            id == "6f1c"
+            ["6f1c", "a::b"].contains(&id)
         }
     }
 
@@ -127,14 +145,17 @@ mod tests {
             "[[id:6f1c]] [[id:6f1c::*Title][b]] [[id:2::*Title]]\n",
             "[[id:]] [[#3]] [[3]] =[[id:3]]=\n",
             "#+BEGIN_SRC org\n[[id:3]]\n#+END_SRC\n",
+            "[[id:a::b]] [[id:6F1C]] [[id:OWN]]\n",
+            "* H\n:PROPERTIES:\n:ID: Own\n:END:\n",
         );
 
         let expected = vec![
             Violation::new("ORG031", 1, "Link to an unknown ID: 1"),
             Violation::new("ORG031", 2, "Link to an unknown ID: 2"),
+            Violation::new("ORG031", 7, "Link to an unknown ID: 6F1C"),
         ];
         assert_eq!(
-            IdentifierLinks::new(Arc::new(SingleId)).check(&Document::from_content(content)),
+            IdentifierLinks::new(Arc::new(TwoIds)).check(&Document::from_content(content)),
             expected
         );
     }

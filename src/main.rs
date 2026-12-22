@@ -19,7 +19,7 @@ use org_linter::{
     },
     title_resolver::{HttpTitleResolver, DEFAULT_TITLE_TIMEOUT},
     violation::Violation,
-    walker::collect_org_files,
+    walker::{collect_link_targets, collect_org_files},
 };
 
 /// Exit status when `--check` finds violations, or `--fix` leaves some.
@@ -202,16 +202,22 @@ fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
         return Ok(status.exit_code(must_fail_on_violations));
     }
 
+    // Files are all fixed before the IDs are read, and only then reported:
+    // fixing a file moves the IDs that the violations of another tell about.
+    let mut fix_results = vec![];
+    if cli.fix {
+        if cli.fetch_titles {
+            prefetch_titles(&files, &options);
+        }
+
+        fix_results = files.iter().map(|path| fix_file(path, &options)).collect();
+    }
     options.note_index = Arc::new(note_index(&cli.paths, &files, &options));
 
     if cli.add_noqa {
         run_add_noqa(&files, &options, out, &mut status)?;
     } else if cli.fix {
-        if cli.fetch_titles {
-            prefetch_titles(&files, &options);
-        }
-
-        run_fix(&files, &options, out, &mut status)?;
+        report_fixes(&files, fix_results, &options, out, &mut status)?;
     } else if cli.stats {
         run_stats(&files, &options, out, &mut status)?;
     } else {
@@ -241,7 +247,7 @@ fn collect_files(
 ///
 /// Links are only known to be broken when a directory is linted: a file given
 /// alone, as by a pre-commit hook, may link to any other note. They may also
-/// lead to an excluded note.
+/// lead to an excluded note, or to an archive.
 fn note_index(paths: &[PathBuf], files: &[PathBuf], options: &LintOptions) -> NoteIndex {
     let compares_files = [DUPLICATE_IDENTIFIERS_ID, IDENTIFIER_LINKS_ID]
         .iter()
@@ -250,20 +256,25 @@ fn note_index(paths: &[PathBuf], files: &[PathBuf], options: &LintOptions) -> No
         return NoteIndex::default();
     }
 
-    let index = NoteIndex::of_files(files);
+    let mut index = NoteIndex::of_files(files);
     let checks_links = options.has_enabled_rule(IDENTIFIER_LINKS_ID);
     if !checks_links || !paths.iter().any(|path| path.is_dir()) {
         return index;
     }
 
-    // A directory that cannot be read may hold the missing targets.
-    let all_notes: Result<Vec<PathBuf>, _> = collect_org_files(paths, &ExcludedPaths::default())
-        .into_iter()
-        .collect();
-    match all_notes {
-        Ok(all_notes) => index.with_all_notes(&all_notes),
-        Err(_) => index,
+    // What cannot be read may hold the missing targets.
+    let all_notes: Result<Vec<PathBuf>, _> = collect_link_targets(paths).into_iter().collect();
+    let unread_note = match all_notes {
+        Ok(all_notes) => index
+            .complete_with(&all_notes)
+            .err()
+            .map(|err| err.to_string()),
+        Err(walk_error) => Some(walk_error.to_string()),
+    };
+    if let Some(unread_note) = unread_note {
+        print_stderr!("warning: {IDENTIFIER_LINKS_ID} cannot check links to IDs: {unread_note}");
     }
+    index
 }
 
 /// The configuration given with `--config`, else the one found from the
@@ -361,14 +372,15 @@ fn report_violations(
 
 /// Fix the files, then report what is left: a run that ends well leaves
 /// nothing for `--check` to find.
-fn run_fix(
+fn report_fixes(
     files: &[PathBuf],
+    fix_results: Vec<Result<usize, FileError>>,
     options: &LintOptions,
     out: &mut impl Write,
     status: &mut RunStatus,
 ) -> io::Result<()> {
-    for path in files {
-        match fix_file(path, options) {
+    for (path, fix_result) in files.iter().zip(fix_results) {
+        match fix_result {
             Ok(fix_count) => {
                 if fix_count > 0 {
                     writeln!(out, "{}: fixed {fix_count} issue(s)", path.display())?;

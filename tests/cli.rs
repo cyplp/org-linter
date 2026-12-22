@@ -475,6 +475,10 @@ fn fix_reports_remaining_violations_and_fails() {
     assert_eq!(outcomes, expected);
 }
 
+fn stderr_of(output: &Output) -> String {
+    String::from_utf8(output.stderr.clone()).unwrap()
+}
+
 fn stdout_of(output: &Output) -> String {
     String::from_utf8(output.stdout.clone()).unwrap()
 }
@@ -819,17 +823,19 @@ fn id_links_are_checked_when_a_directory_is_linted() {
     fs::create_dir(dir.path().join("archive")).unwrap();
     fs::write(
         dir.path().join(".org-linter.toml"),
-        "enable = [\"ORG031\"]\nignore = [\"ORG008\", \"ORG010\"]\nexclude = [\"archive\"]\n",
+        "enable = [\"ORG031\"]\nignore = [\"ORG008\", \"ORG010\", \"ORG020\"]\nexclude = [\"archive\"]\n",
     )
     .unwrap();
     fs::write(dir.path().join("archive/old.org"), note("2", "old")).unwrap();
     fs::write(
         dir.path().join("a.org"),
-        note("1", "[[id:1]] [[id:2]] [[id:3]]"),
+        note("1", "[[id:1]] [[id:2]] [[id:3]] [[id:4]]"),
     )
     .unwrap();
+    fs::write(dir.path().join("a.org_archive"), note("4", "done")).unwrap();
 
     let directory = run_linter_in(dir.path(), &["."]);
+    let directory_and_file = run_linter_in(dir.path(), &[".", "archive/old.org"]);
     let file_alone = run_linter_in(dir.path(), &["a.org"]);
 
     let expected = format!(
@@ -837,8 +843,84 @@ fn id_links_are_checked_when_a_directory_is_linted() {
         native_path("./a.org")
     );
     assert_eq!(
-        [stdout_of(&directory), stdout_of(&file_alone)],
-        [expected, String::new()]
+        [&directory, &directory_and_file, &file_alone].map(stdout_of),
+        [expected.clone(), expected, String::new()]
+    );
+}
+
+#[test]
+fn id_links_are_not_checked_when_a_note_cannot_be_read() {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir(dir.path().join("archive")).unwrap();
+    fs::write(
+        dir.path().join(".org-linter.toml"),
+        "exclude = [\"archive\"]\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("a.org"), note("1", "[[id:2]]")).unwrap();
+    fs::write(dir.path().join("archive/latin1.org"), b"\xe9\n").unwrap();
+
+    let output = run_linter_in(dir.path(), &["--check", "--select", "ORG031", "."]);
+
+    let expected_warning = format!(
+        "warning: ORG031 cannot check links to IDs: {}: stream did not contain valid UTF-8\n",
+        native_path("./archive/latin1.org")
+    );
+    assert_eq!(
+        (output.status.code(), stdout_of(&output), stderr_of(&output)),
+        (Some(0), String::new(), expected_warning)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn id_links_are_not_checked_when_a_directory_hides_notes() {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir(dir.path().join("archive")).unwrap();
+    fs::write(
+        dir.path().join(".org-linter.toml"),
+        "exclude = [\"archive\"]\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("a.org"), note("1", "[[id:2]]")).unwrap();
+    std::os::unix::fs::symlink("missing.org", dir.path().join("archive/lost.org")).unwrap();
+
+    let output = run_linter_in(dir.path(), &["--select", "ORG031", "."]);
+
+    assert_eq!(
+        (
+            stdout_of(&output),
+            stderr_of(&output).starts_with("warning: ORG031 cannot check links to IDs: ")
+        ),
+        (String::new(), true)
+    );
+}
+
+#[test]
+fn fix_reports_where_the_ids_are_once_fixed() {
+    let dir = TempDir::new().unwrap();
+    let with_blank_lines = "Text\n\n\n\n\n* H\n:PROPERTIES:\n:ID: 1\n:END:\n";
+    fs::write(dir.path().join("a.org"), with_blank_lines).unwrap();
+    fs::write(dir.path().join("b.org"), note("1", "b")).unwrap();
+
+    let output = run_linter_in(
+        dir.path(),
+        &["--fix", "--select", "ORG004,ORG020", "a.org", "b.org"],
+    );
+
+    let fixed_content = fs::read_to_string(dir.path().join("a.org")).unwrap();
+    let id_line_no = 1 + fixed_content
+        .lines()
+        .position(|line| line == ":ID: 1")
+        .unwrap();
+    let expected_ending =
+        format!("b.org:2: [ORG020] Duplicate ID: 1 (first in a.org, line {id_line_no})\n");
+    assert_eq!(
+        (
+            fixed_content == with_blank_lines,
+            stdout_of(&output).ends_with(&expected_ending)
+        ),
+        (false, true)
     );
 }
 

@@ -515,6 +515,16 @@ mod tests {
     }
 
     #[test]
+    fn rules_that_compare_files_say_so() {
+        let rule_ids: Vec<String> = offline_rules()
+            .iter()
+            .filter(|rule| rule.depends_on_other_files())
+            .map(|rule| rule.id().to_string())
+            .collect();
+        assert_eq!(rule_ids, ["ORG020", "ORG031"]);
+    }
+
+    #[test]
     fn fixable_rules_expose_their_fix() {
         let fixable_ids: Vec<String> = offline_rules()
             .iter()

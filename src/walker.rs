@@ -44,10 +44,26 @@ pub fn collect_org_files(
     paths: &[PathBuf],
     excluded: &ExcludedPaths,
 ) -> Vec<Result<PathBuf, WalkError>> {
+    collect_files(paths, excluded, is_org)
+}
+
+/// Collect the files that a link may lead to: as `collect_org_files`, with the
+/// excluded files, and the archives that Emacs writes next to them.
+pub fn collect_link_targets(paths: &[PathBuf]) -> Vec<Result<PathBuf, WalkError>> {
+    collect_files(paths, &ExcludedPaths::default(), |path| {
+        is_org(path) || is_org_archive(path)
+    })
+}
+
+fn collect_files(
+    paths: &[PathBuf],
+    excluded: &ExcludedPaths,
+    is_wanted: fn(&Path) -> bool,
+) -> Vec<Result<PathBuf, WalkError>> {
     let mut seen_files = HashSet::new();
     paths
         .iter()
-        .flat_map(|path| walk(path, excluded))
+        .flat_map(|path| walk(path, excluded, is_wanted))
         .filter(|found| match found {
             Ok(file_path) => seen_files.insert(file_identity(file_path)),
             Err(_) => true,
@@ -60,7 +76,11 @@ pub(crate) fn file_identity(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-fn walk(path: &Path, excluded: &ExcludedPaths) -> Vec<Result<PathBuf, WalkError>> {
+fn walk(
+    path: &Path,
+    excluded: &ExcludedPaths,
+    is_wanted: fn(&Path) -> bool,
+) -> Vec<Result<PathBuf, WalkError>> {
     if path.is_file() {
         return vec![Ok(path.to_path_buf())];
     }
@@ -81,8 +101,9 @@ fn walk(path: &Path, excluded: &ExcludedPaths) -> Vec<Result<PathBuf, WalkError>
         .filter_entry(|entry| !exclusion.is_excluded(entry.path()))
         .filter_map(|found| match found {
             Err(cause) if is_hidden_by_exclusion(&cause) => None,
-            Ok(entry) => is_org_file(&entry).then(|| Ok(entry.into_path())),
-            Err(cause) => can_hide_org_files(&cause).then(|| {
+            Ok(entry) => (entry.file_type().is_file() && is_wanted(entry.path()))
+                .then(|| Ok(entry.into_path())),
+            Err(cause) => can_hide_files(&cause, is_wanted).then(|| {
                 Err(WalkError {
                     walked_path: path.to_path_buf(),
                     cause,
@@ -92,24 +113,25 @@ fn walk(path: &Path, excluded: &ExcludedPaths) -> Vec<Result<PathBuf, WalkError>
         .collect()
 }
 
-fn is_org_file(entry: &walkdir::DirEntry) -> bool {
-    entry.file_type().is_file() && is_org(entry.path())
-}
-
-/// Whether an entry the walk could not look into may hold `.org` files. A
+/// Whether an entry the walk could not look into may hold wanted files. A
 /// link back to a directory being walked hides nothing, nor does a link to
-/// nothing, unless the link itself is named like an `.org` file.
-fn can_hide_org_files(error: &walkdir::Error) -> bool {
+/// nothing, unless the link itself is named like a wanted file.
+fn can_hide_files(error: &walkdir::Error, is_wanted: fn(&Path) -> bool) -> bool {
     let is_loop = error.loop_ancestor().is_some();
     let is_target_missing = error
         .io_error()
         .is_some_and(|io_error| io_error.kind() == ErrorKind::NotFound);
-    let is_named_org = error.path().is_some_and(is_org);
-    !is_loop && (!is_target_missing || is_named_org)
+    let is_named_as_wanted = error.path().is_some_and(is_wanted);
+    !is_loop && (!is_target_missing || is_named_as_wanted)
 }
 
 fn is_org(path: &Path) -> bool {
     path.extension().and_then(|ext| ext.to_str()) == Some("org") && !is_emacs_lock(path)
+}
+
+/// `a.org_archive`, where `org-archive-subtree` moves the headings of `a.org`.
+fn is_org_archive(path: &Path) -> bool {
+    path.extension().and_then(|ext| ext.to_str()) == Some("org_archive") && !is_emacs_lock(path)
 }
 
 /// While `a.org` has unsaved changes, Emacs keeps a lock named `.#a.org` next

@@ -338,8 +338,9 @@ but the first. A file linted alone is only compared with itself.
 
 ORG031 reports the `[[id:...]]` links that lead to no note. Enable it if you lint
 the directory that holds all your notes: a link to a note outside of it would be
-reported. It accepts links to the notes that `exclude` skips, and checks nothing
-when only files are given, as by a pre-commit hook.
+reported. It accepts links to the notes that `exclude` skips and to the
+`.org_archive` files. It checks nothing when only files are given, as by a
+pre-commit hook, nor when a note cannot be read, which a warning tells.
 
 ORG014 never calls a `# noqa` of these two rules unused: it may be there for a run
 on more files.
@@ -473,7 +474,10 @@ themselves from `Rule::as_fixable`.
    `Some(self)`, and choose when the fix runs with `Fixable::stage`.
 3. For a matter of taste, return `false` from `Rule::is_enabled_by_default`: an
    update must not break the CI of a project over a style it did not choose.
-4. Register it in `text_rules()` in `src/rules/mod.rs`, which `all_rules()`
+4. If its violations depend on other files, return `true` from
+   `Rule::depends_on_other_files`: ORG014 then keeps the `# noqa` comments that
+   seem useless when a file is linted alone.
+5. Register it in `text_rules()` in `src/rules/mod.rs`, which `all_rules()`
    completes with ORG014.
 
 ## License

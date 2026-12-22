@@ -21,7 +21,7 @@ cargo install org-linter
 From source:
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/cyplp/org-linter.git
 cd org-linter
 cargo install --path .
 ```
@@ -290,10 +290,10 @@ unknown ones to you. Source blocks are not checked: their `# noqa: E501` may be
 meant for another linter.
 
 `--add-noqa` inserts these comments for you, for the violations that
-`--check` reports (except those of ORG014), which is handy to adopt the linter on an existing code
-base and fix violations progressively. It uses `# noqa-next-line`, indented
-like the line it applies to, or like the text of the previous item when that
-line continues a list: Org would otherwise end the list at the comment. For a
+`--check` reports (except those of ORG014), which is handy to adopt the linter
+on existing notes and fix violations progressively. It uses `# noqa-next-line`,
+indented like the line it applies to, or like the text of the previous item when
+that line continues a list: Org would otherwise end the list at the comment. For a
 violation inside a table, a block, a drawer or the metadata of a heading, the
 comment goes above the whole element, so that the file keeps its structure and
 property values stay untouched. A violation tied to no line gets a
@@ -331,16 +331,22 @@ cp /tmp/agenda.org agenda.fixed
 ### Architecture
 
 - `src/main.rs`: CLI entry point (clap).
+- `src/lib.rs`: the library behind the command, with an example of its use.
+- `src/config.rs`: reads `.org-linter.toml`.
 - `src/linter.rs`: checks, fixes and `noqa` insertion for a single file.
 - `src/file_writer.rs`: writes a file back without ever truncating it.
 - `src/exclusion.rs`: tells which paths the configuration excludes.
 - `src/walker.rs`: collects `.org` files from paths.
+- `src/output.rs`: writes to stdout, even once its reader is gone (`| head`).
+- `src/document.rs`: in-memory representation of a file.
+- `src/line_kind.rs`: tells what each line is: heading, table row, code inside a
+  block...
 - `src/inline_markup.rs`: finds links, code, LaTeX... inside a line.
 - `src/noqa.rs`: parses `# noqa` comments.
 - `src/plain_list.rs`: finds the items of each plain list.
 - `src/title_resolver.rs`: fetches page titles over HTTP. Only `main.rs` knows
   it: rules get it through the `TitleResolver` trait.
-- `src/document.rs`: in-memory representation of a file.
+- `src/violation.rs`: a problem found by a rule, with its line.
 - `src/rules/`: one module per rule, each with its own tests.
 
 Every rule implements the `Rule` trait (`id`, `description`, `check`).
@@ -352,12 +358,13 @@ themselves from `Rule::as_fixable`.
 1. Create a module in `src/rules/` implementing `Rule` (and `Fixable` if
    relevant), with its tests built on `Document::from_content()`.
 2. If fixable, implement `as_fixable` in its `Rule` impl to return
-   `Some(self)`.
-3. Register it in `all_rules()` in `src/rules/mod.rs`.
+   `Some(self)`, and choose when the fix runs with `Fixable::stage`.
+3. Register it in `text_rules()` in `src/rules/mod.rs`, which `all_rules()`
+   completes with ORG014.
 
 ## License
 
-MIT. See `Cargo.toml`.
+MIT. See [LICENSE](LICENSE).
 
 ## Author
 

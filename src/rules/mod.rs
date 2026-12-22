@@ -107,6 +107,7 @@ fn fix_once(fixables: &[&dyn Fixable], doc: &mut Document) -> usize {
 }
 
 mod bare_url;
+mod duplicate_identifiers;
 mod file_ends_newline;
 mod first_line_heading;
 mod hard_tabs;
@@ -127,6 +128,7 @@ mod trailing_spaces;
 mod unclosed_structure;
 
 pub use bare_url::{fixable_bare_urls, BareUrl, OfflineTitleResolver, TitleResolver, BARE_URL_ID};
+pub use duplicate_identifiers::DuplicateIdentifiers;
 pub use file_ends_newline::FileEndsNewline;
 pub use first_line_heading::FirstLineHeading;
 pub use hard_tabs::HardTabs;
@@ -211,6 +213,7 @@ fn text_rules(settings: &RuleSettings, resolver: Arc<dyn TitleResolver>) -> Vec<
         Box::new(PropertyDrawerPosition),
         Box::new(TimestampValidity),
         Box::new(MarkdownSyntax),
+        Box::new(DuplicateIdentifiers),
     ]
 }
 

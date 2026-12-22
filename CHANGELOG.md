@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
   is wrong. `--fix` corrects the day name.
 - ORG019 reports Markdown links, bold and code blocks. `--fix` converts links and
   code blocks to Org.
+- ORG020 reports the `:ID:` and `:CUSTOM_ID:` set several times in a file.
 
 ### Fixed
 

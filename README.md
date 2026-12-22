@@ -194,6 +194,7 @@ org-linter --stats ~/notes
 | ORG017 | Property drawers must follow a heading or start the file                  |         |
 | ORG018 | Timestamps must hold an existing date and time, and the right day name    |    ✓    |
 | ORG019 | Markdown links, bold and code blocks must be written in Org syntax        |    ✓    |
+| ORG020 | Each `ID` and `CUSTOM_ID` must be set only once in a file                 |         |
 
 ### ORG003 and property values
 

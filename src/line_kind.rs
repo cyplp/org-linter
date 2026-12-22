@@ -192,13 +192,39 @@ pub fn file_property_drawer(kinds: &[LineKind]) -> Option<Range<usize>> {
 
 /// Where the drawer holding the properties of the file must start. `None` in
 /// a blank file.
-pub(crate) fn file_property_drawer_place(kinds: &[LineKind]) -> Option<usize> {
+fn file_property_drawer_place(kinds: &[LineKind]) -> Option<usize> {
     let first_element_idx = kinds.iter().position(|kind| *kind != LineKind::Blank)?;
     let comment_line_count = kinds[first_element_idx..]
         .iter()
         .take_while(|kind| kind.is_comment())
         .count();
     Some(first_element_idx + comment_line_count)
+}
+
+/// Whether Org looks for a property drawer on this line: right after a heading
+/// or its planning, not even another drawer in between, or at the start of the
+/// file.
+pub(crate) fn is_property_drawer_place(kinds: &[LineKind], line_idx: usize) -> bool {
+    // The classification only knows planning right after a heading.
+    let is_after_heading = line_idx.checked_sub(1).is_some_and(|previous_idx| {
+        matches!(
+            kinds[previous_idx],
+            LineKind::Heading { .. } | LineKind::Planning
+        )
+    });
+    is_after_heading || file_property_drawer_place(kinds) == Some(line_idx)
+}
+
+/// Lines of the drawers that Org reads properties from.
+pub(crate) fn property_drawers(kinds: &[LineKind]) -> Vec<Range<usize>> {
+    (0..kinds.len())
+        .filter(|&line_idx| {
+            kinds[line_idx] == LineKind::PropertyDrawerStart
+                && is_property_drawer_place(kinds, line_idx)
+                && first_foreign_line(kinds, line_idx).is_none()
+        })
+        .map(|line_idx| line_idx..line_idx + drawer_line_count(&kinds[line_idx..]))
+        .collect()
 }
 
 /// First line of the property drawer starting at `drawer_idx` that is not a
@@ -430,6 +456,13 @@ pub fn property_value_start(line: &str, kind: LineKind) -> Option<usize> {
         .find(char::is_whitespace)
         .map_or("", |key_len| &key_start[key_len..]);
     Some(line.len() - after_key.trim_start().len())
+}
+
+/// Key of a `:KEY: value` line.
+pub(crate) fn property_key(line: &str) -> Option<&str> {
+    let key_and_colon = line.trim_start().strip_prefix(':')?;
+    let key_and_colon = key_and_colon.split(char::is_whitespace).next()?;
+    key_and_colon.strip_suffix(':')
 }
 
 fn strip_property_keyword(line: &str) -> Option<&str> {

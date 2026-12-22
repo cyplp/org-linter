@@ -1,7 +1,7 @@
 use super::Rule;
 use crate::{
     document::Document,
-    line_kind::{file_property_drawer_place, first_foreign_line, LineKind},
+    line_kind::{first_foreign_line, is_property_drawer_place, LineKind},
     violation::Violation,
 };
 
@@ -13,17 +13,6 @@ use crate::{
 /// `:ID:` or `:CUSTOM_ID:` lead nowhere.
 pub struct PropertyDrawerPosition;
 
-/// Whether the line follows a heading, or its planning. Not even another
-/// drawer may come in between.
-fn is_right_after_heading(kinds: &[LineKind], line_idx: usize) -> bool {
-    let is_heading = |idx: usize| matches!(kinds[idx], LineKind::Heading { .. });
-    match line_idx.checked_sub(1) {
-        // The classification only knows planning right after a heading.
-        Some(previous_idx) => is_heading(previous_idx) || kinds[previous_idx] == LineKind::Planning,
-        None => false,
-    }
-}
-
 impl Rule for PropertyDrawerPosition {
     fn id(&self) -> &str {
         "ORG017"
@@ -34,16 +23,13 @@ impl Rule for PropertyDrawerPosition {
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
         let kinds = doc.line_kinds();
-        let file_drawer_place = file_property_drawer_place(&kinds);
 
         kinds
             .iter()
             .enumerate()
             .filter(|(_, kind)| **kind == LineKind::PropertyDrawerStart)
             .filter_map(|(drawer_idx, _)| {
-                let is_well_placed = is_right_after_heading(&kinds, drawer_idx)
-                    || file_drawer_place == Some(drawer_idx);
-                if !is_well_placed {
+                if !is_property_drawer_place(&kinds, drawer_idx) {
                     return Some(Violation::new(
                         self.id(),
                         drawer_idx + 1,

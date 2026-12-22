@@ -114,6 +114,7 @@ mod hard_tabs;
 mod has_heading;
 mod heading_blank_lines;
 mod heading_increment;
+mod internal_links;
 mod line_length;
 mod markdown_syntax;
 mod multiple_blank_lines;
@@ -135,6 +136,7 @@ pub use hard_tabs::HardTabs;
 pub use has_heading::HasHeading;
 pub use heading_blank_lines::HeadingBlankLines;
 pub use heading_increment::HeadingIncrement;
+pub use internal_links::InternalLinks;
 pub use line_length::LineLength;
 pub use markdown_syntax::MarkdownSyntax;
 pub use multiple_blank_lines::MultipleBlankLines;
@@ -214,6 +216,7 @@ fn text_rules(settings: &RuleSettings, resolver: Arc<dyn TitleResolver>) -> Vec<
         Box::new(TimestampValidity),
         Box::new(MarkdownSyntax),
         Box::new(DuplicateIdentifiers),
+        Box::new(InternalLinks),
     ]
 }
 

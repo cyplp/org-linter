@@ -195,6 +195,7 @@ org-linter --stats ~/notes
 | ORG018 | Timestamps must hold an existing date and time, and the right day name    |    ✓    |
 | ORG019 | Markdown links, bold and code blocks must be written in Org syntax        |    ✓    |
 | ORG020 | Each `ID` and `CUSTOM_ID` must be set only once in a file                 |         |
+| ORG021 | Links to a heading or a `CUSTOM_ID` of the file must lead to one          |         |
 
 ### ORG003 and property values
 
@@ -275,6 +276,13 @@ you what has no sure equivalent: `**bold**`, images, links with a title or to an
 anchor (`#section`), and fences that are not closed before the next heading.
 
 ORG013 ignores the URLs of Markdown links, which ORG019 reports.
+
+### ORG021 and internal links
+
+ORG021 checks `[[#custom-id]]` and `[[*Title]]` links, ignoring case like Org. It
+leaves the others alone: `[[text]]` may lead to any text, `[[id:...]]` to another
+file. It reports nothing in a file with `#+INCLUDE`, since the included files may
+hold the targets.
 
 ### org-roam notes
 
@@ -374,6 +382,7 @@ cp /tmp/agenda.org agenda.fixed
 - `src/document.rs`: in-memory representation of a file.
 - `src/line_kind.rs`: tells what each line is: heading, table row, code inside a
   block...
+- `src/heading.rs`: reads the title of a heading, without its TODO keyword, tags...
 - `src/inline_markup.rs`: finds links, code, LaTeX... inside a line.
 - `src/markdown.rs`: finds Markdown syntax, and converts it to Org.
 - `src/noqa.rs`: parses `# noqa` comments.

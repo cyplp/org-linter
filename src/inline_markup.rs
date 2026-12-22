@@ -307,6 +307,7 @@ fn hidden_link_ranges(line: &str) -> Vec<Range<usize>> {
 }
 
 struct BracketLink {
+    path: Range<usize>,
     /// The description, or the path of a link without one.
     visible: Range<usize>,
     end: usize,
@@ -320,6 +321,7 @@ fn bracket_link(line: &str, start: usize) -> Option<BracketLink> {
     let after_path = &line[path_end..];
     if after_path.starts_with("]]") {
         return Some(BracketLink {
+            path: path_start..path_end,
             visible: path_start..path_end,
             end: path_end + "]]".len(),
         });
@@ -332,9 +334,65 @@ fn bracket_link(line: &str, start: usize) -> Option<BracketLink> {
     let description_len = first_char_len + description[first_char_len..].find("]]")?;
     let description_end = description_start + description_len;
     Some(BracketLink {
+        path: path_start..path_end,
         visible: description_start..description_end,
         end: description_end + "]]".len(),
     })
+}
+
+/// Paths of the `[[path]]` and `[[path][description]]` links of a line of Org
+/// text, without the backslashes that escape their brackets.
+///
+/// ```
+/// use org_linter::inline_markup::link_paths;
+///
+/// let line = "[[#setup][Setup]], [[*Title \\[a\\]]], =[[#code]]=";
+/// assert_eq!(link_paths(line), ["#setup", "*Title [a]"]);
+/// ```
+pub fn link_paths(line: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    let mut pos = 0;
+
+    while let Some(ch) = line[pos..].chars().next() {
+        let link = line[pos..]
+            .starts_with("[[")
+            .then(|| bracket_link(line, pos))
+            .flatten();
+        if let Some(link) = link {
+            paths.push(unescape_link_path(&line[link.path]));
+            pos = link.end;
+        } else {
+            pos = raw_markup_end(line, pos).unwrap_or(pos + ch.len_utf8());
+        }
+    }
+
+    paths
+}
+
+/// Undo `escape_link_path`, as Org does (`org-link-unescape`): backslashes
+/// only escape before a bracket or at the end of the path.
+fn unescape_link_path(path: &str) -> String {
+    let mut unescaped = String::with_capacity(path.len());
+    let mut backslash_count = 0;
+
+    for ch in path.chars() {
+        if ch == '\\' {
+            backslash_count += 1;
+            continue;
+        }
+
+        let kept_backslash_count = if matches!(ch, '[' | ']') {
+            backslash_count / 2
+        } else {
+            backslash_count
+        };
+        unescaped.push_str(&"\\".repeat(kept_backslash_count));
+        unescaped.push(ch);
+        backslash_count = 0;
+    }
+
+    unescaped.push_str(&"\\".repeat(backslash_count / 2));
+    unescaped
 }
 
 /// End of the `[[...]]` link starting at `pos`, if one does.

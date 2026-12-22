@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
 - ORG019 reports Markdown links, bold and code blocks. `--fix` converts links and
   code blocks to Org.
 - ORG020 reports the `:ID:` and `:CUSTOM_ID:` set several times in a file.
+- ORG021 reports the `[[#custom-id]]` and `[[*Title]]` links that lead nowhere.
 
 ### Fixed
 

@@ -162,12 +162,11 @@ fn classify_simple_line(line: &str) -> LineKind {
 /// any other drawer as a plain one.
 ///
 /// ```
-/// # use std::path::PathBuf;
 /// # use org_linter::document::Document;
 /// use org_linter::line_kind::file_property_drawer;
 ///
 /// let content = "# A note\n:PROPERTIES:\n:ID: 42\n:END:\nText\n";
-/// let document = Document::from_content(PathBuf::from("notes.org"), content.to_string());
+/// let document = Document::from_content(content);
 ///
 /// assert_eq!(file_property_drawer(&document.line_kinds()), Some(1..4));
 /// ```
@@ -199,12 +198,11 @@ pub fn file_property_drawer(kinds: &[LineKind]) -> Option<Range<usize>> {
 /// element.
 ///
 /// ```
-/// # use std::path::PathBuf;
 /// # use org_linter::document::Document;
 /// use org_linter::line_kind::element_starts;
 ///
 /// let content = "Text\n| a |\n| b |\nText\n";
-/// let document = Document::from_content(PathBuf::from("notes.org"), content.to_string());
+/// let document = Document::from_content(content);
 ///
 /// // The table is a single element, which starts at index 1.
 /// assert_eq!(element_starts(&document.line_kinds()), [0, 1, 1, 3]);
@@ -263,12 +261,11 @@ fn drawer_line_count(kinds: &[LineKind]) -> usize {
 /// separates the heading from its text comes after them.
 ///
 /// ```
-/// # use std::path::PathBuf;
 /// # use org_linter::document::Document;
 /// use org_linter::line_kind::first_line_after_metadata;
 ///
 /// let content = "* Task\nSCHEDULED: <2026-03-02 Mon>\n:LOGBOOK:\n:END:\nText\n";
-/// let document = Document::from_content(PathBuf::from("notes.org"), content.to_string());
+/// let document = Document::from_content(content);
 ///
 /// assert_eq!(first_line_after_metadata(&document.line_kinds(), 0), 4);
 /// ```

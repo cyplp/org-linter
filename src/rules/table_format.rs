@@ -457,11 +457,6 @@ impl Fixable for TableFormat {
 mod tests {
     use super::*;
     use crate::document::Document;
-    use std::path::PathBuf;
-
-    fn doc(src: &str) -> Document {
-        Document::from_content(PathBuf::from("test.org"), src.to_string())
-    }
 
     /// Tables as written by hand, and as `org-table-align` (Org 9.7) aligns
     /// them: mostly numeric columns to the right, `<c>` and `<r>` cookies
@@ -552,7 +547,7 @@ mod tests {
 
     #[test]
     fn tables_aligned_by_emacs_are_left_untouched() {
-        let mut document = doc(TABLES_ALIGNED_BY_EMACS);
+        let mut document = Document::from_content(TABLES_ALIGNED_BY_EMACS);
 
         let violations = TableFormat::default().check(&document);
         let fix_count = TableFormat::default().fix(&mut document, &NoqaMap::default());
@@ -565,7 +560,7 @@ mod tests {
 
     #[test]
     fn fix_aligns_tables_like_emacs() {
-        let mut document = doc(UNALIGNED_TABLES);
+        let mut document = Document::from_content(UNALIGNED_TABLES);
 
         TableFormat::default().fix(&mut document, &NoqaMap::default());
 
@@ -590,7 +585,8 @@ mod tests {
             let rule = TableFormat {
                 has_descriptive_links,
             };
-            let mut document = doc("| [[https://x.org][é日]] | 1 |\n|-\n| c | 2 |\n");
+            let mut document =
+                Document::from_content("| [[https://x.org][é日]] | 1 |\n|-\n| c | 2 |\n");
             rule.fix(&mut document, &NoqaMap::default());
             (document.content(), rule.check(&document))
         });
@@ -647,7 +643,7 @@ mod tests {
 
     #[test]
     fn canonical_no_violations() {
-        let document = doc("| foo | bar |\n|-----+-----|\n| baz | qux |\n");
+        let document = Document::from_content("| foo | bar |\n|-----+-----|\n| baz | qux |\n");
         assert_eq!(TableFormat::default().check(&document), vec![]);
         let mut document = document;
         assert_eq!(
@@ -658,7 +654,7 @@ mod tests {
 
     #[test]
     fn missing_left_space() {
-        let document = doc("|foo | bar |\n");
+        let document = Document::from_content("|foo | bar |\n");
         assert_eq!(
             TableFormat::default().check(&document),
             vec![Violation::new(
@@ -671,7 +667,7 @@ mod tests {
 
     #[test]
     fn missing_right_space() {
-        let document = doc("| foo| bar |\n");
+        let document = Document::from_content("| foo| bar |\n");
         assert_eq!(
             TableFormat::default().check(&document),
             vec![Violation::new(
@@ -684,7 +680,7 @@ mod tests {
 
     #[test]
     fn unequal_widths() {
-        let document = doc("| foo |\n| a longer value |\n");
+        let document = Document::from_content("| foo |\n| a longer value |\n");
         let expected = vec![Violation::new(
             "ORG012",
             1,
@@ -695,7 +691,7 @@ mod tests {
 
     #[test]
     fn fix_normalizes_padding() {
-        let mut document = doc("|foo|bar|\n");
+        let mut document = Document::from_content("|foo|bar|\n");
         let count = TableFormat::default().fix(&mut document, &NoqaMap::default());
         assert_eq!(
             (count, document.lines),
@@ -705,7 +701,7 @@ mod tests {
 
     #[test]
     fn fix_normalizes_widths() {
-        let mut document = doc("| Name | Value |\n| x | 123456 |\n");
+        let mut document = Document::from_content("| Name | Value |\n| x | 123456 |\n");
         TableFormat::default().fix(&mut document, &NoqaMap::default());
         assert_eq!(
             document.lines,
@@ -715,7 +711,7 @@ mod tests {
 
     #[test]
     fn fix_normalizes_separator() {
-        let mut document = doc("| foo | bar |\n|--+--|\n| baz | qux |\n");
+        let mut document = Document::from_content("| foo | bar |\n|--+--|\n| baz | qux |\n");
         TableFormat::default().fix(&mut document, &NoqaMap::default());
         assert_eq!(
             document.lines,
@@ -725,7 +721,7 @@ mod tests {
 
     #[test]
     fn violations_of_every_table_are_reported() {
-        let document = doc("|a|b|\n|c|d|\n\nnot a table\n|x|y|\n");
+        let document = Document::from_content("|a|b|\n|c|d|\n\nnot a table\n|x|y|\n");
         let expected = vec![
             Violation::new("ORG012", 1, "Column 1 cell missing surrounding spaces"),
             Violation::new("ORG012", 2, "Column 1 cell missing surrounding spaces"),
@@ -737,7 +733,7 @@ mod tests {
     #[test]
     fn tables_are_aligned_separately() {
         let content = "| a | b |\n| c | d |\n\n| xx | y |\n| z  | w |\n";
-        let mut document = doc(content);
+        let mut document = Document::from_content(content);
 
         let violations = TableFormat::default().check(&document);
         let fix_count = TableFormat::default().fix(&mut document, &NoqaMap::default());
@@ -750,14 +746,14 @@ mod tests {
 
     #[test]
     fn empty_cell_handling() {
-        let mut document = doc("| foo |  |\n| bar | baz |\n");
+        let mut document = Document::from_content("| foo |  |\n| bar | baz |\n");
         TableFormat::default().fix(&mut document, &NoqaMap::default());
         assert_eq!(document.lines, vec!["| foo |     |", "| bar | baz |"]);
     }
 
     #[test]
     fn single_column_no_plus() {
-        let mut document = doc("| only column |\n|---|\n| data |\n");
+        let mut document = Document::from_content("| only column |\n|---|\n| data |\n");
         TableFormat::default().fix(&mut document, &NoqaMap::default());
         assert_eq!(
             document.lines,
@@ -790,7 +786,7 @@ mod tests {
     #[test]
     fn rows_of_empty_or_dash_cells_are_data() {
         let content = "| a | b |\n|   |   |\n| - | - |\n| c | d |\n";
-        let mut document = doc(content);
+        let mut document = Document::from_content(content);
 
         let violations = TableFormat::default().check(&document);
         let fix_count = TableFormat::default().fix(&mut document, &NoqaMap::default());
@@ -803,7 +799,7 @@ mod tests {
 
     #[test]
     fn fix_counts_changed_lines() {
-        let mut document = doc("|a|\n| b |\n|c|\n");
+        let mut document = Document::from_content("|a|\n| b |\n|c|\n");
 
         let fix_count = TableFormat::default().fix(&mut document, &NoqaMap::default());
 
@@ -815,7 +811,7 @@ mod tests {
 
     #[test]
     fn non_table_ignored() {
-        let document = doc("* Heading\n\nSome text here.\n\n** Subsection\n");
+        let document = Document::from_content("* Heading\n\nSome text here.\n\n** Subsection\n");
         assert_eq!(TableFormat::default().check(&document), vec![]);
         let mut document = document;
         assert_eq!(
@@ -827,7 +823,7 @@ mod tests {
     #[test]
     fn ignores_pipes_in_src_block() {
         let content = "#+BEGIN_SRC sh\n|cat file|\n#+END_SRC\n";
-        let mut document = doc(content);
+        let mut document = Document::from_content(content);
 
         assert_eq!(TableFormat::default().check(&document), vec![]);
         assert_eq!(
@@ -838,7 +834,7 @@ mod tests {
 
     #[test]
     fn accented_table_fix_is_idempotent() {
-        let mut document = doc("| é | ab |\n| x | y |\n");
+        let mut document = Document::from_content("| é | ab |\n| x | y |\n");
 
         TableFormat::default().fix(&mut document, &NoqaMap::default());
 
@@ -848,7 +844,7 @@ mod tests {
 
     #[test]
     fn wide_characters_use_two_columns() {
-        let mut document = doc("| 日本 | b |\n| x | y |\n");
+        let mut document = Document::from_content("| 日本 | b |\n| x | y |\n");
 
         TableFormat::default().fix(&mut document, &NoqaMap::default());
 
@@ -858,13 +854,13 @@ mod tests {
 
     #[test]
     fn aligned_accented_table_is_clean() {
-        let document = doc("| café | b |\n|------+---|\n| x    | y |\n");
+        let document = Document::from_content("| café | b |\n|------+---|\n| x    | y |\n");
         assert_eq!(TableFormat::default().check(&document), vec![]);
     }
 
     #[test]
     fn fix_keeps_table_indentation() {
-        let mut document = doc("- item\n  | a | b |\n  | cc | d |\n");
+        let mut document = Document::from_content("- item\n  | a | b |\n  | cc | d |\n");
 
         TableFormat::default().fix(&mut document, &NoqaMap::default());
 
@@ -877,7 +873,7 @@ mod tests {
 
     #[test]
     fn fix_aligns_rows_on_first_row_indentation() {
-        let mut document = doc("  | a | b |\n  |---+---|\n| c | d |\n");
+        let mut document = Document::from_content("  | a | b |\n  |---+---|\n| c | d |\n");
 
         TableFormat::default().fix(&mut document, &NoqaMap::default());
 
@@ -889,7 +885,7 @@ mod tests {
 
     #[test]
     fn detects_inconsistent_row_indentation() {
-        let document = doc("  | a | b |\n| c | d |\n");
+        let document = Document::from_content("  | a | b |\n| c | d |\n");
         let expected = vec![Violation::new(
             "ORG012",
             2,

@@ -38,21 +38,16 @@ impl Rule for HeadingIncrement {
 mod tests {
     use super::*;
     use crate::document::Document;
-    use std::path::PathBuf;
-
-    fn doc(src: &str) -> Document {
-        Document::from_content(PathBuf::from("test.org"), src.to_string())
-    }
 
     #[test]
     fn valid_increments() {
-        let document = doc("* H1\n** H2\n*** H3\n** back\n* top\n");
+        let document = Document::from_content("* H1\n** H2\n*** H3\n** back\n* top\n");
         assert_eq!(HeadingIncrement.check(&document), vec![]);
     }
 
     #[test]
     fn skip_level_detected() {
-        let document = doc("* H1\n*** H3 skipped\n");
+        let document = Document::from_content("* H1\n*** H3 skipped\n");
         let expected = vec![Violation::new(
             "ORG001",
             2,
@@ -63,13 +58,13 @@ mod tests {
 
     #[test]
     fn going_back_is_ok() {
-        let document = doc("* A\n** B\n*** C\n* D\n");
+        let document = Document::from_content("* A\n** B\n*** C\n* D\n");
         assert_eq!(HeadingIncrement.check(&document), vec![]);
     }
 
     #[test]
     fn ignores_headings_in_src_block() {
-        let document = doc("* A\n#+BEGIN_SRC org\n*** deep\n#+END_SRC\n");
+        let document = Document::from_content("* A\n#+BEGIN_SRC org\n*** deep\n#+END_SRC\n");
         assert_eq!(HeadingIncrement.check(&document), vec![]);
     }
 }

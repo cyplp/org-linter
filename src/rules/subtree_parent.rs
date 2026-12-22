@@ -48,13 +48,9 @@ impl Rule for SubtreeParent {
 mod tests {
     use super::*;
     use crate::document::Document;
-    use std::path::PathBuf;
 
     fn violations(src: &str) -> Vec<Violation> {
-        SubtreeParent.check(&Document::from_content(
-            PathBuf::from("test.org"),
-            src.to_string(),
-        ))
+        SubtreeParent.check(&Document::from_content(src))
     }
 
     fn orphan(line_no: usize, level: usize) -> Violation {

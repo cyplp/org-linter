@@ -56,12 +56,11 @@ impl Scope {
 /// that start no item.
 ///
 /// ```
-/// # use std::path::PathBuf;
 /// # use org_linter::document::Document;
 /// use org_linter::plain_list::previous_items;
 ///
 /// let content = "- one\n  text\n- two\n";
-/// let document = Document::from_content(PathBuf::from("notes.org"), content.to_string());
+/// let document = Document::from_content(content);
 ///
 /// assert_eq!(
 ///     previous_items(&document.lines, &document.line_kinds()),

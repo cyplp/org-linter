@@ -61,27 +61,22 @@ impl Rule for FirstLineHeading {
 mod tests {
     use super::*;
     use crate::document::Document;
-    use std::path::PathBuf;
-
-    fn doc(src: &str) -> Document {
-        Document::from_content(PathBuf::from("test.org"), src.to_string())
-    }
 
     #[test]
     fn heading_first_ok() {
-        let document = doc("* Title\n");
+        let document = Document::from_content("* Title\n");
         assert_eq!(FirstLineHeading.check(&document), vec![]);
     }
 
     #[test]
     fn title_directive_ok() {
-        let document = doc("#+TITLE: My doc\n* Heading\n");
+        let document = Document::from_content("#+TITLE: My doc\n* Heading\n");
         assert_eq!(FirstLineHeading.check(&document), vec![]);
     }
 
     #[test]
     fn plain_text_first_flagged() {
-        let document = doc("Some intro text\n* Heading\n");
+        let document = Document::from_content("Some intro text\n* Heading\n");
         let expected = vec![Violation::new(
             "ORG008",
             1,
@@ -92,19 +87,19 @@ mod tests {
 
     #[test]
     fn empty_file_ok() {
-        let document = doc("");
+        let document = Document::from_content("");
         assert_eq!(FirstLineHeading.check(&document), vec![]);
     }
 
     #[test]
     fn comments_before_heading_are_not_content() {
-        let document = doc("# noqa: ORG010\n#\n  # licence header\n* Heading\n");
+        let document = Document::from_content("# noqa: ORG010\n#\n  # licence header\n* Heading\n");
         assert_eq!(FirstLineHeading.check(&document), vec![]);
     }
 
     #[test]
     fn hash_without_space_is_content() {
-        let document = doc("#tag\n* Heading\n");
+        let document = Document::from_content("#tag\n* Heading\n");
         let expected = vec![Violation::new(
             "ORG008",
             1,
@@ -115,13 +110,16 @@ mod tests {
 
     #[test]
     fn file_property_drawer_is_not_content() {
-        let document = doc(":PROPERTIES:\n:ID:       abc\n:END:\n#+title: Zettel\n\nSome note.\n");
+        let document = Document::from_content(
+            ":PROPERTIES:\n:ID:       abc\n:END:\n#+title: Zettel\n\nSome note.\n",
+        );
         assert_eq!(FirstLineHeading.check(&document), vec![]);
     }
 
     #[test]
     fn content_after_file_property_drawer_is_checked() {
-        let document = doc("# noqa: ORG010\n:PROPERTIES:\n:ID: abc\n:END:\nSome note.\n");
+        let document =
+            Document::from_content("# noqa: ORG010\n:PROPERTIES:\n:ID: abc\n:END:\nSome note.\n");
         let expected = vec![Violation::new(
             "ORG008",
             5,
@@ -132,7 +130,8 @@ mod tests {
 
     #[test]
     fn drawer_org_does_not_read_as_file_properties_is_content() {
-        let document = doc("# comment\n\n:PROPERTIES:\n:ID: abc\n:END:\n#+title: Zettel\n");
+        let document =
+            Document::from_content("# comment\n\n:PROPERTIES:\n:ID: abc\n:END:\n#+title: Zettel\n");
         let expected = vec![Violation::new(
             "ORG008",
             3,
@@ -143,7 +142,7 @@ mod tests {
 
     #[test]
     fn text_after_comment_is_reported() {
-        let document = doc("# comment\ntext\n");
+        let document = Document::from_content("# comment\ntext\n");
         let expected = vec![Violation::new(
             "ORG008",
             2,

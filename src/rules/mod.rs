@@ -63,13 +63,13 @@ fn fixables_in_stage_order(rules: &[Box<dyn Rule>]) -> Vec<&dyn Fixable> {
 /// changes something. Returns the number of fixes applied.
 ///
 /// ```
-/// use std::{path::PathBuf, sync::Arc};
+/// use std::sync::Arc;
 /// use org_linter::document::Document;
 /// use org_linter::rules::{all_rules, fix_all, OfflineTitleResolver, RuleSettings};
 ///
 /// let rules = all_rules(&RuleSettings::default(), Arc::new(OfflineTitleResolver));
-/// let content = "* H\n\n|a|b|  \n".to_string();
-/// let mut document = Document::from_content(PathBuf::from("notes.org"), content);
+/// let content = "* H\n\n|a|b|  \n";
+/// let mut document = Document::from_content(content);
 ///
 /// // The trailing spaces first, then the table.
 /// let fix_count = fix_all(&rules, &mut document);
@@ -202,12 +202,11 @@ fn text_rules(settings: &RuleSettings, resolver: Arc<dyn TitleResolver>) -> Vec<
 /// block) is not a heading of the document.
 ///
 /// ```
-/// # use std::path::PathBuf;
 /// # use org_linter::document::Document;
 /// use org_linter::rules::heading_levels;
 ///
 /// let content = "* One\nText\n** Two\n";
-/// let document = Document::from_content(PathBuf::from("notes.org"), content.to_string());
+/// let document = Document::from_content(content);
 ///
 /// assert_eq!(heading_levels(&document), [Some(1), None, Some(2)]);
 /// ```
@@ -221,7 +220,6 @@ pub fn heading_levels(doc: &Document) -> Vec<Option<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     /// Documents mixing every fixable problem, including the cases that
     /// broke fixes before: accents, wide characters, indentation, blocks.
@@ -288,10 +286,6 @@ mod tests {
         all_rules(&RuleSettings::default(), Arc::new(OfflineTitleResolver))
     }
 
-    fn clean_document(content: &str) -> Document {
-        Document::from_content(PathBuf::from("test.org"), content.to_string())
-    }
-
     #[test]
     fn clean_documents_have_no_violation() {
         let violations: Vec<Violation> = offline_rules()
@@ -299,7 +293,7 @@ mod tests {
             .flat_map(|rule| {
                 CLEAN_DOCUMENTS
                     .iter()
-                    .flat_map(|content| rule.check(&clean_document(content)))
+                    .flat_map(|content| rule.check(&Document::from_content(content)))
             })
             .collect();
         assert_eq!(violations, vec![]);
@@ -309,7 +303,7 @@ mod tests {
     fn fixes_leave_clean_documents_untouched() {
         for rule in offline_fixable_rules() {
             for (document_index, content) in CLEAN_DOCUMENTS.iter().enumerate() {
-                let mut document = clean_document(content);
+                let mut document = Document::from_content(content);
 
                 let fix_count = rule
                     .as_fixable()
@@ -334,10 +328,7 @@ mod tests {
     }
 
     fn messy_document(index: usize) -> Document {
-        Document::from_content(
-            PathBuf::from("test.org"),
-            MESSY_DOCUMENTS[index].to_string(),
-        )
+        Document::from_content(MESSY_DOCUMENTS[index])
     }
 
     /// Outcome of fixing twice with one rule: what the check still reports

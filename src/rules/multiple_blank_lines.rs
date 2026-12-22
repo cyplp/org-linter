@@ -82,21 +82,16 @@ impl Fixable for MultipleBlankLines {
 mod tests {
     use super::*;
     use crate::document::Document;
-    use std::path::PathBuf;
-
-    fn doc(src: &str) -> Document {
-        Document::from_content(PathBuf::from("test.org"), src.to_string())
-    }
 
     #[test]
     fn single_blank_ok() {
-        let document = doc("a\n\nb\n");
+        let document = Document::from_content("a\n\nb\n");
         assert_eq!(MultipleBlankLines::default().check(&document), vec![]);
     }
 
     #[test]
     fn double_blank_detected() {
-        let document = doc("a\n\n\nb\n");
+        let document = Document::from_content("a\n\n\nb\n");
         let expected = vec![Violation::new(
             "ORG004",
             3,
@@ -107,7 +102,7 @@ mod tests {
 
     #[test]
     fn fix_collapses_blanks() {
-        let mut document = doc("a\n\n\n\nb\n");
+        let mut document = Document::from_content("a\n\n\n\nb\n");
         let fix_count = MultipleBlankLines::default().fix(&mut document, &NoqaMap::default());
         assert_eq!((fix_count, document.content()), (2, "a\n\nb\n".to_string()));
     }
@@ -115,7 +110,7 @@ mod tests {
     #[test]
     fn ignores_blank_lines_in_src_block() {
         let content = "#+BEGIN_SRC python\ndef a():\n    pass\n\n\ndef b():\n    pass\n#+END_SRC\n";
-        let mut document = doc(content);
+        let mut document = Document::from_content(content);
 
         assert_eq!(MultipleBlankLines::default().check(&document), vec![]);
         assert_eq!(
@@ -127,7 +122,7 @@ mod tests {
 
     #[test]
     fn blank_lines_around_block_are_not_consecutive() {
-        let document = doc("text\n\n#+BEGIN_SRC sh\n\n#+END_SRC\n\ntext\n");
+        let document = Document::from_content("text\n\n#+BEGIN_SRC sh\n\n#+END_SRC\n\ntext\n");
         assert_eq!(MultipleBlankLines::default().check(&document), vec![]);
     }
 }

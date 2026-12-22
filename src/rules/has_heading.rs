@@ -30,21 +30,16 @@ impl Rule for HasHeading {
 mod tests {
     use super::*;
     use crate::document::Document;
-    use std::path::PathBuf;
-
-    fn doc(src: &str) -> Document {
-        Document::from_content(PathBuf::from("test.org"), src.to_string())
-    }
 
     #[test]
     fn empty_file_no_violation() {
-        let document = doc("");
+        let document = Document::from_content("");
         assert_eq!(HasHeading.check(&document), vec![]);
     }
 
     #[test]
     fn only_title_directive_flagged() {
-        let document = doc("#+TITLE: My doc\n\nsome text\n");
+        let document = Document::from_content("#+TITLE: My doc\n\nsome text\n");
         assert_eq!(
             HasHeading.check(&document),
             vec![Violation::file_level("ORG010", "File contains no headings")]
@@ -53,20 +48,20 @@ mod tests {
 
     #[test]
     fn top_level_heading_ok() {
-        let document = doc("* Mon titre\n\ntexte\n");
+        let document = Document::from_content("* Mon titre\n\ntexte\n");
         assert_eq!(HasHeading.check(&document), vec![]);
     }
 
     #[test]
     fn sub_heading_only_ok() {
-        let document = doc("** Sous-titre\n\ntexte\n");
+        let document = Document::from_content("** Sous-titre\n\ntexte\n");
         assert_eq!(HasHeading.check(&document), vec![]);
     }
 
     #[test]
     fn malformed_heading_not_counted() {
         // "*sans espace" is not a valid org heading
-        let document = doc("*sansespace\n\ntexte\n");
+        let document = Document::from_content("*sansespace\n\ntexte\n");
         assert_eq!(
             HasHeading.check(&document),
             vec![Violation::file_level("ORG010", "File contains no headings")]
@@ -75,7 +70,7 @@ mod tests {
 
     #[test]
     fn plain_text_only_flagged() {
-        let document = doc("just some text\nno heading here\n");
+        let document = Document::from_content("just some text\nno heading here\n");
         assert_eq!(
             HasHeading.check(&document),
             vec![Violation::file_level("ORG010", "File contains no headings")]
@@ -84,7 +79,7 @@ mod tests {
 
     #[test]
     fn heading_in_src_block_does_not_count() {
-        let document = doc("#+BEGIN_SRC org\n* H\n#+END_SRC\n");
+        let document = Document::from_content("#+BEGIN_SRC org\n* H\n#+END_SRC\n");
         let expected = vec![Violation::file_level("ORG010", "File contains no headings")];
         assert_eq!(HasHeading.check(&document), expected);
     }

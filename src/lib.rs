@@ -3,14 +3,14 @@
 //! To check a document, run the rules on it:
 //!
 //! ```
-//! use std::{path::PathBuf, sync::Arc};
+//! use std::sync::Arc;
 //!
 //! use org_linter::document::Document;
 //! use org_linter::rules::{all_rules, OfflineTitleResolver, RuleSettings};
 //! use org_linter::violation::Violation;
 //!
-//! let content = "* Heading\n\nTrailing space \n".to_string();
-//! let document = Document::from_content(PathBuf::from("notes.org"), content);
+//! let content = "* Heading\n\nTrailing space \n";
+//! let document = Document::from_content(content);
 //!
 //! let rules = all_rules(&RuleSettings::default(), Arc::new(OfflineTitleResolver));
 //! let violations: Vec<Violation> = rules.iter().flat_map(|rule| rule.check(&document)).collect();

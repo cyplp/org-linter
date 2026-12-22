@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::line_kind::{classify_lines, LineKind};
 
@@ -40,7 +40,6 @@ impl LineEnding {
 /// which are written back as they were read.
 #[derive(Debug, Clone)]
 pub struct Document {
-    pub path: PathBuf,
     pub lines: Vec<String>,
     pub ends_with_newline: bool,
     line_ending: LineEnding,
@@ -50,30 +49,28 @@ pub struct Document {
 impl Document {
     pub fn from_path(path: &Path) -> std::io::Result<Self> {
         let content = std::fs::read_to_string(path)?;
-        Ok(Self::from_content(path.to_path_buf(), content))
+        Ok(Self::from_content(&content))
     }
 
-    /// Read a document from its text. `path` is only kept, never opened.
+    /// Read a document from its text.
     ///
     /// ```
-    /// use std::path::PathBuf;
     /// use org_linter::document::Document;
     ///
-    /// let document = Document::from_content(PathBuf::from("notes.org"), "* H\r\nText".to_string());
+    /// let document = Document::from_content("* H\r\nText");
     ///
     /// assert_eq!(
     ///     (document.lines, document.ends_with_newline),
     ///     (vec!["* H".to_string(), "Text".to_string()], false)
     /// );
     /// ```
-    pub fn from_content(path: PathBuf, content: String) -> Self {
+    pub fn from_content(content: &str) -> Self {
         let (has_byte_order_mark, text) = match content.strip_prefix(BYTE_ORDER_MARK) {
             Some(text) => (true, text),
-            None => (false, content.as_str()),
+            None => (false, content),
         };
 
         Self {
-            path,
             lines: text.lines().map(str::to_string).collect(),
             ends_with_newline: text.ends_with('\n'),
             line_ending: LineEnding::detect(text),
@@ -89,11 +86,9 @@ impl Document {
     /// The text to write back, with the line endings of the original.
     ///
     /// ```
-    /// use std::path::PathBuf;
     /// use org_linter::document::Document;
     ///
-    /// let content = "* H\r\nText\r\n".to_string();
-    /// let mut document = Document::from_content(PathBuf::from("notes.org"), content);
+    /// let mut document = Document::from_content("* H\r\nText\r\n");
     /// document.lines[1] = "Fixed".to_string();
     ///
     /// assert_eq!(document.content(), "* H\r\nFixed\r\n");
@@ -121,20 +116,16 @@ mod tests {
 
     #[test]
     fn roundtrip_preserves_trailing_newline() {
-        let content = "* Heading\n\nsome text\n".to_string();
-        let doc = Document::from_content(PathBuf::from("test.org"), content.clone());
+        let content = "* Heading\n\nsome text\n";
+        let doc = Document::from_content(content);
         assert_eq!(doc.content(), content);
     }
 
     #[test]
     fn roundtrip_no_trailing_newline() {
-        let content = "* Heading\n\nsome text".to_string();
-        let doc = Document::from_content(PathBuf::from("test.org"), content.clone());
+        let content = "* Heading\n\nsome text";
+        let doc = Document::from_content(content);
         assert_eq!(doc.content(), content);
-    }
-
-    fn document(content: &str) -> Document {
-        Document::from_content(PathBuf::from("test.org"), content.to_string())
     }
 
     fn owned(lines: &[&str]) -> Vec<String> {
@@ -144,7 +135,7 @@ mod tests {
     #[test]
     fn crlf_is_kept_out_of_lines_and_written_back() {
         let content = "* H\r\n\r\ntext\r\n";
-        let doc = document(content);
+        let doc = Document::from_content(content);
         assert_eq!(
             (doc.lines.clone(), doc.content()),
             (owned(&["* H", "", "text"]), content.to_string())
@@ -153,7 +144,7 @@ mod tests {
 
     #[test]
     fn inserted_lines_follow_the_file_line_ending() {
-        let mut doc = document("* H\r\ntext\r\n");
+        let mut doc = Document::from_content("* H\r\ntext\r\n");
         doc.lines.insert(1, String::new());
         assert_eq!(doc.content(), "* H\r\n\r\ntext\r\n");
     }
@@ -161,13 +152,16 @@ mod tests {
     #[test]
     fn mixed_line_endings_follow_the_first_one() {
         // As rustfmt and ruff do: a fixed file gets one line ending.
-        assert_eq!(document("a\r\nb\nc\r\n").content(), "a\r\nb\r\nc\r\n");
+        assert_eq!(
+            Document::from_content("a\r\nb\nc\r\n").content(),
+            "a\r\nb\r\nc\r\n"
+        );
     }
 
     #[test]
     fn byte_order_mark_is_kept_out_of_lines_and_written_back() {
         let content = "\u{FEFF}* Title\n";
-        let doc = document(content);
+        let doc = Document::from_content(content);
         assert_eq!(
             (doc.lines.clone(), doc.line_kinds(), doc.content()),
             (
@@ -180,13 +174,13 @@ mod tests {
 
     #[test]
     fn byte_order_mark_alone_is_written_back() {
-        assert_eq!(document("\u{FEFF}").content(), "\u{FEFF}");
+        assert_eq!(Document::from_content("\u{FEFF}").content(), "\u{FEFF}");
     }
 
     #[test]
     fn lines_split_correctly() {
-        let content = "line1\nline2\nline3\n".to_string();
-        let doc = Document::from_content(PathBuf::from("test.org"), content);
+        let content = "line1\nline2\nline3\n";
+        let doc = Document::from_content(content);
         assert_eq!(doc.lines, vec!["line1", "line2", "line3"]);
     }
 }

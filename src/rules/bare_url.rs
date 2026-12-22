@@ -366,11 +366,6 @@ impl Fixable for BareUrl {
 mod tests {
     use super::*;
     use crate::document::Document;
-    use std::path::PathBuf;
-
-    fn doc(src: &str) -> Document {
-        Document::from_content(PathBuf::from("test.org"), src.to_string())
-    }
 
     /// Resolver answering the same title for every URL, without network.
     fn offline_rule() -> BareUrl {
@@ -392,7 +387,7 @@ mod tests {
             "See @@html:<a href=\"https://a.org/raw\">x</a>@@ and {{{link(https://a.org)}}}.\n",
             "Read \\url{https://a.org/a} and \\href{https://a.org}{b}.\n",
         );
-        let mut document = doc(content);
+        let mut document = Document::from_content(content);
         let rule = offline_rule();
 
         let violations = rule.check(&document);
@@ -405,20 +400,21 @@ mod tests {
     }
 
     fn fixed_with_title(src: &str, title: Option<&'static str>) -> Vec<String> {
-        let mut document = doc(src);
+        let mut document = Document::from_content(src);
         BareUrl::new(Arc::new(FixedTitle(title))).fix(&mut document, &NoqaMap::default());
         document.lines
     }
 
     #[test]
     fn no_violations_when_all_linked() {
-        let document = doc("See [[https://example.com][Example]] for details.\n");
+        let document =
+            Document::from_content("See [[https://example.com][Example]] for details.\n");
         assert_eq!(offline_rule().check(&document), vec![]);
     }
 
     #[test]
     fn bare_http_detected() {
-        let document = doc("Visit http://example.com today.\n");
+        let document = Document::from_content("Visit http://example.com today.\n");
         assert_eq!(
             offline_rule().check(&document),
             vec![Violation::new("ORG013", 1, "Bare URL: http://example.com")]
@@ -427,7 +423,7 @@ mod tests {
 
     #[test]
     fn bare_https_detected() {
-        let document = doc("See https://example.com for more.\n");
+        let document = Document::from_content("See https://example.com for more.\n");
         assert_eq!(
             offline_rule().check(&document),
             vec![Violation::new("ORG013", 1, "Bare URL: https://example.com")]
@@ -436,7 +432,7 @@ mod tests {
 
     #[test]
     fn multiple_bare_urls_same_line() {
-        let document = doc("Go to https://a.com and https://b.com.\n");
+        let document = Document::from_content("Go to https://a.com and https://b.com.\n");
         let expected = vec![
             Violation::new("ORG013", 1, "Bare URL: https://a.com"),
             Violation::new("ORG013", 1, "Bare URL: https://b.com"),
@@ -446,13 +442,13 @@ mod tests {
 
     #[test]
     fn linked_url_not_detected() {
-        let document = doc("[[https://example.com][Example site]]\n");
+        let document = Document::from_content("[[https://example.com][Example site]]\n");
         assert_eq!(offline_rule().check(&document), vec![]);
     }
 
     #[test]
     fn url_only_link_not_detected() {
-        let document = doc("[[https://example.com]]\n");
+        let document = Document::from_content("[[https://example.com]]\n");
         assert_eq!(offline_rule().check(&document), vec![]);
     }
 
@@ -484,17 +480,20 @@ mod tests {
                    #+TITLE: Notes on https://example.com\n\
                    * H\n:PROPERTIES:\n:ROAM_REFS: https://example.com/paper\n:END:\n";
 
-        let violations = offline_rule().check(&doc(src));
+        let violations = offline_rule().check(&Document::from_content(src));
         let fixed_lines = fixed_with_title(src, Some("Title"));
 
-        assert_eq!((violations, fixed_lines), (vec![], doc(src).lines));
+        assert_eq!(
+            (violations, fixed_lines),
+            (vec![], Document::from_content(src).lines)
+        );
     }
 
     #[test]
     fn caption_is_org_text() {
         let src = "#+caption[Short]: Source: https://example.com/fig\n| a |\n";
 
-        let violations = offline_rule().check(&doc(src));
+        let violations = offline_rule().check(&Document::from_content(src));
         let fixed_lines = fixed_with_title(src, Some("Figure"));
 
         let expected_lines = vec![
@@ -516,19 +515,20 @@ mod tests {
 
     #[test]
     fn url_in_code_block_not_detected() {
-        let document = doc("#+BEGIN_SRC rust\nhttps://example.com\n#+END_SRC\n");
+        let document = Document::from_content("#+BEGIN_SRC rust\nhttps://example.com\n#+END_SRC\n");
         assert_eq!(offline_rule().check(&document), vec![]);
     }
 
     #[test]
     fn url_in_example_block_not_detected() {
-        let document = doc("#+BEGIN_EXAMPLE\nhttps://example.com\n#+END_EXAMPLE\n");
+        let document =
+            Document::from_content("#+BEGIN_EXAMPLE\nhttps://example.com\n#+END_EXAMPLE\n");
         assert_eq!(offline_rule().check(&document), vec![]);
     }
 
     #[test]
     fn url_outside_code_block_detected() {
-        let document = doc("https://example.com\n#+BEGIN_SRC rust\n#+END_SRC\n");
+        let document = Document::from_content("https://example.com\n#+BEGIN_SRC rust\n#+END_SRC\n");
         assert_eq!(
             offline_rule().check(&document),
             vec![Violation::new("ORG013", 1, "Bare URL: https://example.com")]
@@ -536,7 +536,7 @@ mod tests {
     }
 
     fn bare_urls(src: &str) -> Vec<Violation> {
-        offline_rule().check(&doc(src))
+        offline_rule().check(&Document::from_content(src))
     }
 
     fn bare_url_violation(url: &str) -> Violation {
@@ -700,7 +700,7 @@ mod tests {
     #[test]
     fn fix_leaves_angle_links_and_verbatim_untouched() {
         let content = "See <https://d.com> and =https://c.com=.\n";
-        let mut document = doc(content);
+        let mut document = Document::from_content(content);
 
         assert_eq!(offline_rule().fix(&mut document, &NoqaMap::default()), 0);
         assert_eq!(document.content(), content);

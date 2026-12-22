@@ -41,21 +41,16 @@ impl Rule for SingleTopHeading {
 mod tests {
     use super::*;
     use crate::document::Document;
-    use std::path::PathBuf;
-
-    fn doc(src: &str) -> Document {
-        Document::from_content(PathBuf::from("test.org"), src.to_string())
-    }
 
     #[test]
     fn single_top_ok() {
-        let document = doc("* Title\n\n** Sub\n");
+        let document = Document::from_content("* Title\n\n** Sub\n");
         assert_eq!(SingleTopHeading.check(&document), vec![]);
     }
 
     #[test]
     fn two_top_headings_flagged() {
-        let document = doc("* First\n\n* Second\n");
+        let document = Document::from_content("* First\n\n* Second\n");
         let expected = vec![Violation::new(
             "ORG007",
             3,
@@ -66,7 +61,7 @@ mod tests {
 
     #[test]
     fn ignores_headings_in_example_block() {
-        let document = doc("* H\n\n#+BEGIN_EXAMPLE\n* other\n#+END_EXAMPLE\n");
+        let document = Document::from_content("* H\n\n#+BEGIN_EXAMPLE\n* other\n#+END_EXAMPLE\n");
         assert_eq!(SingleTopHeading.check(&document), vec![]);
     }
 }

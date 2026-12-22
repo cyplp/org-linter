@@ -83,27 +83,22 @@ impl Rule for HeadingBlankLines {
 mod tests {
     use super::*;
     use crate::document::Document;
-    use std::path::PathBuf;
-
-    fn doc(src: &str) -> Document {
-        Document::from_content(PathBuf::from("test.org"), src.to_string())
-    }
 
     #[test]
     fn well_surrounded_heading() {
-        let document = doc("* Title\n\nsome text\n\n** Sub\n\nmore\n");
+        let document = Document::from_content("* Title\n\nsome text\n\n** Sub\n\nmore\n");
         assert_eq!(HeadingBlankLines.check(&document), vec![]);
     }
 
     #[test]
     fn heading_at_start_no_blank_needed_before() {
-        let document = doc("* Title\n\ntext\n");
+        let document = Document::from_content("* Title\n\ntext\n");
         assert_eq!(HeadingBlankLines.check(&document), vec![]);
     }
 
     #[test]
     fn missing_blank_after_heading() {
-        let document = doc("* Title\ntext here\n");
+        let document = Document::from_content("* Title\ntext here\n");
         let expected = vec![Violation::new(
             "ORG006",
             1,
@@ -114,7 +109,7 @@ mod tests {
 
     #[test]
     fn missing_blank_before_heading() {
-        let document = doc("text\n** Sub\n");
+        let document = Document::from_content("text\n** Sub\n");
         let expected = vec![Violation::new(
             "ORG006",
             2,
@@ -125,13 +120,13 @@ mod tests {
 
     #[test]
     fn planning_line_right_after_heading_ok() {
-        let document = doc("* TODO x\nSCHEDULED: <2026-12-20 Sun>\n\ntext\n");
+        let document = Document::from_content("* TODO x\nSCHEDULED: <2026-12-20 Sun>\n\ntext\n");
         assert_eq!(HeadingBlankLines.check(&document), vec![]);
     }
 
     #[test]
     fn planning_and_drawers_right_after_heading_ok() {
-        let document = doc(
+        let document = Document::from_content(
             "* TODO x\nDEADLINE: <2026-12-20 Sun>\n:PROPERTIES:\n:ID: 1\n:END:\n\
              :LOGBOOK:\n- Note\n:END:\n\ntext\n",
         );
@@ -140,13 +135,13 @@ mod tests {
 
     #[test]
     fn metadata_at_end_of_file_ok() {
-        let document = doc("* x\n:PROPERTIES:\n:ID: 1\n:END:\n");
+        let document = Document::from_content("* x\n:PROPERTIES:\n:ID: 1\n:END:\n");
         assert_eq!(HeadingBlankLines.check(&document), vec![]);
     }
 
     #[test]
     fn missing_blank_after_metadata() {
-        let document = doc("* x\n:PROPERTIES:\n:ID: 1\n:END:\ntext\n");
+        let document = Document::from_content("* x\n:PROPERTIES:\n:ID: 1\n:END:\ntext\n");
         let expected = vec![Violation::new(
             "ORG006",
             1,
@@ -157,7 +152,7 @@ mod tests {
 
     #[test]
     fn unterminated_drawer_is_not_metadata() {
-        let document = doc("* x\n:PROPERTIES:\n:ID: 1\n");
+        let document = Document::from_content("* x\n:PROPERTIES:\n:ID: 1\n");
         let expected = vec![Violation::new(
             "ORG006",
             1,
@@ -168,31 +163,33 @@ mod tests {
 
     #[test]
     fn consecutive_headings_ok() {
-        let document = doc("* A\n** B\n*** C\n");
+        let document = Document::from_content("* A\n** B\n*** C\n");
         assert_eq!(HeadingBlankLines.check(&document), vec![]);
     }
 
     #[test]
     fn ignores_headings_in_src_block() {
-        let document = doc("* H\n\n#+begin_src org\n* not a heading\n#+end_src\n");
+        let document =
+            Document::from_content("* H\n\n#+begin_src org\n* not a heading\n#+end_src\n");
         assert_eq!(HeadingBlankLines.check(&document), vec![]);
     }
 
     #[test]
     fn noqa_directive_above_heading_is_transparent() {
-        let document = doc("* A\n\ntext\n\n# noqa-next-line: ORG001\n*** B\n\nmore\n");
+        let document =
+            Document::from_content("* A\n\ntext\n\n# noqa-next-line: ORG001\n*** B\n\nmore\n");
         assert_eq!(HeadingBlankLines.check(&document), vec![]);
     }
 
     #[test]
     fn noqa_directive_between_headings_is_transparent() {
-        let document = doc("* A\n# noqa-next-line: ORG001\n*** B\n");
+        let document = Document::from_content("* A\n# noqa-next-line: ORG001\n*** B\n");
         assert_eq!(HeadingBlankLines.check(&document), vec![]);
     }
 
     #[test]
     fn noqa_directive_does_not_hide_missing_blank_line() {
-        let document = doc("* A\n# noqa-next-line: ORG005\ntext\n");
+        let document = Document::from_content("* A\n# noqa-next-line: ORG005\ntext\n");
         let expected = vec![Violation::new(
             "ORG006",
             1,

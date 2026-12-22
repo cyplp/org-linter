@@ -169,11 +169,6 @@ impl Fixable for NoqaUsage {
 mod tests {
     use super::*;
     use crate::rules::{HardTabs, HasHeading, TrailingSpaces};
-    use std::path::PathBuf;
-
-    fn doc(src: &str) -> Document {
-        Document::from_content(PathBuf::from("test.org"), src.to_string())
-    }
 
     fn rule() -> NoqaUsage {
         NoqaUsage::new(vec![
@@ -184,7 +179,7 @@ mod tests {
     }
 
     fn fixed(content: &str) -> (usize, String) {
-        let mut document = doc(content);
+        let mut document = Document::from_content(content);
         let noqa = NoqaMap::from_lines(&document.lines);
         let count = rule().fix(&mut document, &noqa);
         (count, document.content())
@@ -199,7 +194,7 @@ mod tests {
             "* H\n# noqa-next-line: ORG003\n| a |\n|\tb |\n",
         ];
 
-        let violations = contents.map(|content| rule().check(&doc(content)));
+        let violations = contents.map(|content| rule().check(&Document::from_content(content)));
 
         assert_eq!(violations, [(); 4].map(|_| vec![]));
     }
@@ -220,7 +215,7 @@ mod tests {
             Violation::new("ORG014", 4, "Unused noqa: no ORG003 to silence"),
             Violation::new("ORG014", 5, "Unused noqa: no ORG010 to silence"),
         ];
-        assert_eq!(rule().check(&doc(content)), expected);
+        assert_eq!(rule().check(&Document::from_content(content)), expected);
     }
 
     #[test]
@@ -233,7 +228,7 @@ mod tests {
             "#+END_SRC\n",
         );
 
-        assert_eq!(rule().check(&doc(content)), vec![]);
+        assert_eq!(rule().check(&Document::from_content(content)), vec![]);
         assert_eq!(fixed(content), (0, content.to_string()));
     }
 

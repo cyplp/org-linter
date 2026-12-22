@@ -107,21 +107,16 @@ impl Fixable for HardTabs {
 mod tests {
     use super::*;
     use crate::document::Document;
-    use std::path::PathBuf;
-
-    fn doc(src: &str) -> Document {
-        Document::from_content(PathBuf::from("test.org"), src.to_string())
-    }
 
     #[test]
     fn detects_tab() {
-        let document = doc("* H\n\tcontent\n");
+        let document = Document::from_content("* H\n\tcontent\n");
         let expected = vec![Violation::new("ORG003", 2, "Hard tab character found")];
         assert_eq!(HardTabs::default().check(&document), expected);
     }
 
     fn expanded(src: &str, tab_width: usize) -> Vec<String> {
-        let mut document = doc(src);
+        let mut document = Document::from_content(src);
         HardTabs { tab_width }.fix(&mut document, &NoqaMap::default());
         document.lines
     }
@@ -151,7 +146,9 @@ mod tests {
 
     #[test]
     fn fix_keeps_property_values_as_written() {
-        let mut document = doc("* H\n:PROPERTIES:\n:NOTE:\ta\tb\n:RAW: c\td\n:EMPTY:\t\n:END:\n");
+        let mut document = Document::from_content(
+            "* H\n:PROPERTIES:\n:NOTE:\ta\tb\n:RAW: c\td\n:EMPTY:\t\n:END:\n",
+        );
 
         let fix_count = HardTabs::default().fix(&mut document, &NoqaMap::default());
 
@@ -187,7 +184,7 @@ mod tests {
     #[test]
     fn ignores_tabs_in_src_block() {
         let content = "* H\n\n#+BEGIN_SRC makefile\nall:\n\techo hi\n#+END_SRC\n";
-        let mut document = doc(content);
+        let mut document = Document::from_content(content);
 
         assert_eq!(HardTabs::default().check(&document), vec![]);
         assert_eq!(

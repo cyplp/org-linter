@@ -73,22 +73,17 @@ impl Rule for LineLength {
 mod tests {
     use super::*;
     use crate::document::Document;
-    use std::path::PathBuf;
-
-    fn doc(src: &str) -> Document {
-        Document::from_content(PathBuf::from("test.org"), src.to_string())
-    }
 
     #[test]
     fn short_line_ok() {
-        let document = doc("short\n");
+        let document = Document::from_content("short\n");
         assert_eq!(LineLength::default().check(&document), vec![]);
     }
 
     #[test]
     fn long_line_detected() {
         let long = "x".repeat(119);
-        let document = doc(&format!("{long} y z\n"));
+        let document = Document::from_content(&format!("{long} y z\n"));
         let expected = vec![Violation::new(
             "ORG005",
             1,
@@ -99,7 +94,7 @@ mod tests {
 
     #[test]
     fn custom_max() {
-        let document = doc("hello world\n");
+        let document = Document::from_content("hello world\n");
         let rule = LineLength { max_len: 5 };
         let expected = vec![Violation::new("ORG005", 1, "Line is 11 characters (max 5)")];
         assert_eq!(rule.check(&document), expected);
@@ -108,8 +103,9 @@ mod tests {
     #[test]
     fn single_word_past_the_limit_is_allowed() {
         let rule = LineLength { max_len: 10 };
-        let document =
-            doc("https://a.org/page\nsee https://a.org/page  \nsee https://a.org/page b\n");
+        let document = Document::from_content(
+            "https://a.org/page\nsee https://a.org/page  \nsee https://a.org/page b\n",
+        );
 
         let expected = vec![Violation::new(
             "ORG005",
@@ -122,7 +118,7 @@ mod tests {
     #[test]
     fn links_count_for_what_is_displayed() {
         let rule = LineLength { max_len: 10 };
-        let document = doc(concat!(
+        let document = Document::from_content(concat!(
             "See [[https://a.org/page][a doc]].\n",
             "See [[https://a.org/page][the doc]] there.\n",
             "=[[https://a.org/page][a b]]= c\n",

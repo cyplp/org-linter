@@ -55,28 +55,23 @@ impl Fixable for TrailingSpaces {
 mod tests {
     use super::*;
     use crate::document::Document;
-    use std::path::PathBuf;
-
-    fn doc(src: &str) -> Document {
-        Document::from_content(PathBuf::from("test.org"), src.to_string())
-    }
 
     #[test]
     fn detects_trailing_space() {
-        let document = doc("line one   \nline two\n");
+        let document = Document::from_content("line one   \nline two\n");
         let expected = vec![Violation::new("ORG002", 1, "Trailing whitespace")];
         assert_eq!(TrailingSpaces.check(&document), expected);
     }
 
     #[test]
     fn no_false_positive() {
-        let document = doc("* Heading\n\ntext\n");
+        let document = Document::from_content("* Heading\n\ntext\n");
         assert_eq!(TrailingSpaces.check(&document), vec![]);
     }
 
     #[test]
     fn fix_removes_trailing_spaces() {
-        let mut document = doc("hello   \nworld  \n");
+        let mut document = Document::from_content("hello   \nworld  \n");
         let count = TrailingSpaces.fix(&mut document, &NoqaMap::default());
         assert_eq!(
             (count, document.lines),
@@ -87,7 +82,7 @@ mod tests {
     #[test]
     fn ignores_trailing_spaces_in_src_block() {
         let content = "* H\n\n#+BEGIN_SRC markdown\nline break  \n#+END_SRC\n";
-        let mut document = doc(content);
+        let mut document = Document::from_content(content);
 
         assert_eq!(TrailingSpaces.check(&document), vec![]);
         assert_eq!(TrailingSpaces.fix(&mut document, &NoqaMap::default()), 0);

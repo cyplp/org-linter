@@ -73,18 +73,13 @@ impl Fixable for FileEndsNewline {
 mod tests {
     use super::*;
     use crate::document::Document;
-    use std::path::PathBuf;
-
-    fn doc(src: &str) -> Document {
-        Document::from_content(PathBuf::from("test.org"), src.to_string())
-    }
 
     fn violations(src: &str) -> Vec<Violation> {
-        FileEndsNewline.check(&doc(src))
+        FileEndsNewline.check(&Document::from_content(src))
     }
 
     fn fixed(src: &str) -> (usize, String) {
-        let mut document = doc(src);
+        let mut document = Document::from_content(src);
         let fix_count = FileEndsNewline.fix(&mut document, &NoqaMap::default());
         (fix_count, document.content())
     }

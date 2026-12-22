@@ -223,8 +223,9 @@ A file-level `# noqa` also silences violations that are not tied to a line
 A `# noqa: ...` comment at the end of a line disables rules for that line
 only. Org treats it as text, so prefer `# noqa-next-line`.
 
-`--add-noqa` inserts these comments for you, which is handy to adopt the
-linter on an existing code base and fix violations progressively. It uses
+`--add-noqa` inserts these comments for you, for the violations that
+`--check` reports, which is handy to adopt the linter on an existing code
+base and fix violations progressively. It uses
 `# noqa-next-line`, indented like the line it applies to. For a violation
 inside a table, a block, a drawer or the metadata of a heading, the comment
 goes above the whole element, so that the file keeps its structure and

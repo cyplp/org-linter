@@ -119,20 +119,26 @@ impl LintResult {
     }
 }
 
+/// Violations of the enabled rules that no `# noqa` silences: those that
+/// `--check` reports, and that `--add-noqa` silences.
+fn active_violations(doc: &Document, options: &LintOptions) -> Vec<Violation> {
+    let noqa = NoqaMap::from_lines(&doc.lines);
+    options
+        .enabled_rules()
+        .iter()
+        .flat_map(|rule| {
+            rule.check(doc)
+                .into_iter()
+                .filter(|violation| !noqa.is_disabled(rule.id(), violation.line))
+        })
+        .collect()
+}
+
 /// Run selected rules on a single file and return violations (noqa-filtered).
 /// Pass an empty slice to run all rules.
 pub fn check_file(path: &Path, options: &LintOptions) -> Result<LintResult, FileError> {
     let doc = Document::from_path(path).map_err(FileError::Read)?;
-    let noqa = NoqaMap::from_lines(&doc.lines);
-    let mut violations: Vec<Violation> = options
-        .enabled_rules()
-        .iter()
-        .flat_map(|rule| {
-            rule.check(&doc)
-                .into_iter()
-                .filter(|violation| !noqa.is_disabled(rule.id(), violation.line))
-        })
-        .collect();
+    let mut violations = active_violations(&doc, options);
     // Read the file from top to bottom: file-level violations first, then by
     // line. The sort is stable, so rules keep their order on a same line.
     violations.sort_by_key(|violation| violation.line);
@@ -154,16 +160,12 @@ pub fn fix_file(path: &Path, options: &LintOptions) -> Result<usize, FileError> 
     Ok(total)
 }
 
-/// Add `# noqa: RULE` comments to every line that violates a selected rule.
-/// File-level violations produce a directive at the top of the file.
-/// Returns the number of lines modified.
+/// Add `# noqa` comments silencing the violations of the selected rules
+/// that no `# noqa` silences yet. File-level violations produce a
+/// directive at the top of the file. Returns the number of lines modified.
 pub fn add_noqa_to_file(path: &Path, options: &LintOptions) -> Result<usize, FileError> {
     let mut doc = Document::from_path(path).map_err(FileError::Read)?;
-    let violations: Vec<Violation> = options
-        .enabled_rules()
-        .iter()
-        .flat_map(|rule| rule.check(&doc).into_iter())
-        .collect();
+    let violations = active_violations(&doc, options);
     if violations.is_empty() {
         return Ok(0);
     }
@@ -533,6 +535,26 @@ mod tests {
         let expected_content =
             "* H\n\ntext\n# noqa-next-line: ORG003\n:LOGBOOK:\n- note\twith tab\n:END:\n";
         assert_eq!(result, (1, expected_content.to_string(), vec![]));
+    }
+
+    #[test]
+    fn add_noqa_skips_violations_already_silenced() {
+        let long_text = "x".repeat(130);
+        let contents = [
+            "# noqa: ORG006\n* H\ntext\n".to_string(),
+            format!("* H\n\n{long_text} # noqa: ORG005\n"),
+        ];
+
+        let results: Vec<(usize, String, Vec<Violation>)> = contents
+            .iter()
+            .map(|content| add_noqa_then_check(content, &["ORG005", "ORG006"]))
+            .collect();
+
+        let expected: Vec<(usize, String, Vec<Violation>)> = contents
+            .iter()
+            .map(|content| (0, content.clone(), vec![]))
+            .collect();
+        assert_eq!(results, expected);
     }
 
     #[test]

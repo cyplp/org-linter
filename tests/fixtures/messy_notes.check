@@ -1,0 +1,16 @@
+messy_notes.org:1: [ORG009] File does not end with a newline
+messy_notes.org:3: [ORG004] More than 1 consecutive blank line(s)
+messy_notes.org:4: [ORG006] Heading should be followed by a blank line
+messy_notes.org:5: [ORG002] Trailing whitespace
+messy_notes.org:5: [ORG003] Hard tab character found
+messy_notes.org:7: [ORG005] Line is 161 characters (max 120)
+messy_notes.org:9: [ORG013] Bare URL: https://example.org/wiki/Budget_(2026)
+messy_notes.org:12: [ORG004] More than 1 consecutive blank line(s)
+messy_notes.org:13: [ORG004] More than 1 consecutive blank line(s)
+messy_notes.org:16: [ORG001] Heading jumped from level 1 to level 3
+messy_notes.org:19: [ORG013] Bare URL: https://example.org/b
+messy_notes.org:24: [ORG014] Unused noqa: no ORG002 to silence
+messy_notes.org:27: [ORG007] Multiple top-level headings in the same document
+messy_notes.org:35: [ORG002] Trailing whitespace
+messy_notes.org:35: [ORG003] Hard tab character found
+messy_notes.org:35: [ORG013] Bare URL: https://example.org/jobs

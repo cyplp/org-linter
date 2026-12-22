@@ -305,6 +305,23 @@ cargo check          # typecheck
 cargo run -- --check path/to/file.org
 ```
 
+### Test corpus
+
+`tests/fixtures/` holds Org files like those people keep. Next to each
+`<name>.org`, `<name>.check` is the expected report and `<name>.fixed` the
+result of `--fix --no-network`. After a change of behavior, write them again and
+review the diff:
+
+```bash
+cd tests/fixtures
+cargo run -- --config empty.toml agenda.org > agenda.check
+cp agenda.org /tmp/agenda.org
+cargo run -- --config empty.toml --fix --no-network /tmp/agenda.org
+cp /tmp/agenda.org agenda.fixed
+```
+
+`cargo test -- --ignored` compares the fixed tables with those Emacs aligns.
+
 ### Architecture
 
 - `src/main.rs`: CLI entry point (clap).

@@ -1,0 +1,2 @@
+# Trailing spaces, tabs and line endings are what these files test.
+tests/fixtures/* -text -whitespace

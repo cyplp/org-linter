@@ -1,0 +1,35 @@
+#+TITLE: Meeting notes
+
+
+* Meeting of March 3rd
+Present: Ada, Grace	and Zoé.  
+
+1. Release plan, which everyone agreed to postpone until the documentation is complete and the last regressions are fixed, both in the parser and in the exporter
+2. Budget
+   - see https://example.org/wiki/Budget_(2026), page 3
+   - or [[https://example.org/old][the old one]]
+
+
+
+3. Hiring[fn:1]
+
+*** Decisions
+
+The cost is $n \log n$, as in \url{https://example.org/paper}.
+Read <https://example.org/a> then (https://example.org/b).
+
+# noqa-next-line: ORG005
+This line is too long on purpose, and the comment above says so, because its author did not want to break it anywhere at all.
+
+# noqa-next-line: ORG002
+Nothing to silence here.
+
+* Next meeting
+
+#+begin_src sh
+cat <<EOF  
+	tabs and  trailing spaces  
+EOF
+#+end_src
+
+[fn:1] Two positions, see https://example.org/jobs.	

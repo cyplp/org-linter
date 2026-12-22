@@ -1,0 +1,8 @@
+agenda.org:20: [ORG003] Hard tab character found
+agenda.org:25: [ORG002] Trailing whitespace
+agenda.org:32: [ORG006] Heading should be preceded by a blank line
+agenda.org:38: [ORG007] Multiple top-level headings in the same document
+agenda.org:43: [ORG006] Heading should be followed by a blank line
+agenda.org:44: [ORG013] Bare URL: https://plumber.example/quote?id=42
+agenda.org:46: [ORG004] More than 1 consecutive blank line(s)
+agenda.org:47: [ORG004] More than 1 consecutive blank line(s)

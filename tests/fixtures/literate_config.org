@@ -1,0 +1,59 @@
+#+TITLE: Emacs configuration
+#+PROPERTY: header-args:emacs-lisp :tangle ~/.emacs.d/init.el :results silent
+#+OPTIONS: toc:2 num:nil
+
+* Configuration
+
+** Packages
+
+The archives come first, since every package below needs them.
+
+#+begin_src emacs-lisp
+(require 'package)
+(add-to-list 'package-archives '("melpa" . "https://melpa.org/packages/"))
+
+
+(package-initialize)
+#+end_src
+
+** Interface
+
+#+NAME: disable-bars
+#+begin_src emacs-lisp :tangle no
+(menu-bar-mode -1)
+(tool-bar-mode -1)
+#+end_src
+
+#+begin_src emacs-lisp :noweb yes
+<<disable-bars>>
+(set-face-attribute 'default nil :family "Iosevka" :height 110) ; a long comment, that nobody would ever want to see wrapped
+#+end_src
+
+** Tools
+
+*** Makefile
+
+Recipes start with a tab, which must survive.
+
+#+begin_src makefile :tangle Makefile
+all: build
+
+build:
+	@echo "building"  
+	cargo build
+#+end_src
+
+*** Shell
+
+Inline code such as src_sh{curl https://example.org/health} is left alone, and
+so are ~|~ and =* not a heading=.
+
+#+begin_example
+* not a heading
+| not | a table |
+https://example.org/not-a-link  
+#+end_example
+
+#+begin_src python
+import os  # noqa: F401
+#+end_src

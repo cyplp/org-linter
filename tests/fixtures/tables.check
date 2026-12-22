@@ -1,0 +1,9 @@
+tables.org:24: [ORG012] Column 1 cell missing surrounding spaces
+tables.org:25: [ORG012] Separator row is not in canonical form
+tables.org:26: [ORG012] Column 1 cell missing surrounding spaces
+tables.org:27: [ORG012] Column 1 cell missing surrounding spaces
+tables.org:28: [ORG012] Column 1 cell width 5 != expected 7
+tables.org:31: [ORG012] Column 1 cell missing surrounding spaces
+tables.org:32: [ORG012] Separator row is not in canonical form
+tables.org:33: [ORG012] Column 1 cell missing surrounding spaces
+tables.org:33: [ORG013] Bare URL: https://example.org/a

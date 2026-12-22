@@ -1,0 +1,33 @@
+#+TITLE: Tables
+
+* Figures
+
+#+CAPTION: Expenses of the month
+#+NAME: expenses
+| Item   | Quantity | Unit price |  Total |
+|--------+----------+------------+--------|
+| Café   |        4 |       3.20 |  12.80 |
+| 日本茶 |        2 |      12.50 |  25.00 |
+| [[https://example.org/train?from=lyon&to=paris][Train]]  |        1 |      74.00 |  74.00 |
+|--------+----------+------------+--------|
+| Total  |          |            | 111.80 |
+#+TBLFM: $4=$2*$3;%.2f::@>$4=vsum(@I..@II)
+
+** Cookies
+
+|  <c>   | <r> | <l> |
+| centre |   1 | a   |
+|  mid   |  22 | bb  |
+
+** By hand
+
+| Name  | Role    | Since |
+|-------+---------+-------|
+| Ada   | analyst |  1842 |
+| Grace | admiral |  1943 |
+| Zoé   | *lead*  |  2020 |
+
+- a table in a list
+  | key | value       |
+  |-----+-------------|
+  | a   | [[https://example.org/a][example.org]] |

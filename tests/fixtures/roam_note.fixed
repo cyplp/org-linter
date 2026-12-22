@@ -1,0 +1,21 @@
+:PROPERTIES:
+:ID:       3f0c9a52-7d1e-4b7e-9a53-2f6f0b1c8d11
+:ROAM_REFS: https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html
+:ROAM_ALIASES: "Ownership" "Borrow checker"
+:END:
+#+title: Rust ownership
+#+filetags: :rust:memory:
+
+Every value has a single /owner/. When the owner goes out of scope, the value
+is dropped. See also [[id:8c1f3a60-1b7f-4d0e-8f0b-6c1d6c7a2b90][Lifetimes]].
+
+- *Move*: ownership goes to another variable
+- *Borrow*: ~&value~ lends it, without giving it away
+  - any number of shared borrows
+  - or a single ~&mut value~
+- *Copy*: small values, such as integers, are duplicated
+
+#+begin_quote
+Ownership enables Rust to make memory safety guarantees without needing a
+garbage collector.
+#+end_quote

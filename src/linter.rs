@@ -7,6 +7,7 @@ use crate::{
     document::Document,
     line_kind::element_starts,
     noqa::{is_next_line_directive, NoqaMap, FILE_DIRECTIVE, NEXT_LINE_DIRECTIVE},
+    plain_list::{indent_width, item_content_indent, previous_items},
     rules::{all_rules, fix_all, Rule, RuleSettings},
     violation::Violation,
 };
@@ -218,11 +219,13 @@ impl NoqaPlacement {
 
 fn apply_noqa_comments(doc: &mut Document, violations: &[Violation]) -> usize {
     let placement = NoqaPlacement::from_violations(doc, violations);
+    let previous_items = previous_items(&doc.lines, &doc.line_kinds());
     let mut count = 0;
 
     // Insert from the bottom so the indices still to process stay valid.
     for (element_idx, rule_ids) in placement.next_line.iter().rev() {
-        count += insert_next_line_directive(doc, *element_idx, rule_ids);
+        count +=
+            insert_next_line_directive(doc, *element_idx, previous_items[*element_idx], rule_ids);
     }
 
     if !placement.file_level.is_empty() {
@@ -258,10 +261,13 @@ fn apply_noqa_comments(doc: &mut Document, violations: &[Violation]) -> usize {
 }
 
 /// Put a `# noqa-next-line:` directive above the element, merging into the
-/// directive already there if any. Returns the number of lines changed.
+/// directive already there if any. `previous_item_idx` is the line of the
+/// previous item when the element is an item continuing a list. Returns the
+/// number of lines changed.
 fn insert_next_line_directive(
     doc: &mut Document,
     element_idx: usize,
+    previous_item_idx: Option<usize>,
     rule_ids: &BTreeSet<String>,
 ) -> usize {
     let directive_idx = element_idx
@@ -276,10 +282,14 @@ fn insert_next_line_directive(
         return 1;
     }
 
-    // Same indentation as the element: an unindented comment would end the
-    // list item the element belongs to.
-    let element_line = &doc.lines[element_idx];
-    let indent = &element_line[..element_line.len() - element_line.trim_start().len()];
+    // A comment ends the list items whose bullet is not left of it. Indented
+    // like the element, it stays in the item the element belongs to; between
+    // two items of a list, it must belong to the first to keep the list whole.
+    // Always in spaces: a tab would be a violation of its own (ORG003).
+    let indent = " ".repeat(previous_item_idx.map_or_else(
+        || indent_width(&doc.lines[element_idx]),
+        |item_idx| item_content_indent(&doc.lines[item_idx]),
+    ));
     let directive = format!("{indent}{NEXT_LINE_DIRECTIVE} {}", join_rule_ids(rule_ids));
     doc.lines.insert(element_idx, directive);
     1
@@ -451,6 +461,32 @@ mod tests {
         let expected_content =
             format!("* H\n\n- item\n  # noqa-next-line: ORG005\n  {long_text}\n");
         assert_eq!(result, (1, expected_content, vec![]));
+    }
+
+    #[test]
+    fn add_noqa_keeps_lists_whole() {
+        let long_text = "x".repeat(130);
+        let content =
+            format!("* H\n\n1. {long_text}\n   - a\n\n   - {long_text}\n2. {long_text}\n");
+
+        let result = add_noqa_then_check(&content, &["ORG005"]);
+
+        // Each directive belongs to the item above it. At the column of the
+        // bullet below, it would end the list.
+        let expected_content = format!(
+            "* H\n\n# noqa-next-line: ORG005\n1. {long_text}\n   - a\n\n     # noqa-next-line: ORG005\n   - {long_text}\n   # noqa-next-line: ORG005\n2. {long_text}\n"
+        );
+        assert_eq!(result, (3, expected_content, vec![]));
+    }
+
+    #[test]
+    fn add_noqa_indents_directives_with_spaces() {
+        let content = "* H\n\n- a\n\ttext\n";
+
+        let result = add_noqa_then_check(content, &["ORG003"]);
+
+        let expected_content = "* H\n\n- a\n        # noqa-next-line: ORG003\n\ttext\n";
+        assert_eq!(result, (1, expected_content.to_string(), vec![]));
     }
 
     #[test]

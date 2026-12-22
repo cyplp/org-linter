@@ -202,13 +202,16 @@ org-linter --stats ~/notes
 | ORG025 | Source blocks must name their language                                    |         |
 | ORG026 | Headings must have a title                                                |         |
 
-### ORG003 and property values
+### ORG003 and the tabs it keeps
 
 `--fix` leaves the tabs inside the value of a property (`:NOTE: a<TAB>b` or
 `#+PROPERTY: NOTE a<TAB>b`), which Org returns as written: replacing them
 would change the data. They are still reported. When they are intended,
 silence them with a `# noqa-next-line: ORG003` above the heading, or above
 the `#+PROPERTY` line.
+
+It also leaves the tab right after the stars in `*<TAB>text`. Org reads this line
+as text, and spaces would make it a heading.
 
 ### ORG005 and links
 

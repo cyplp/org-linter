@@ -35,6 +35,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
 
 - ORG013 no longer breaks Markdown links: `--fix` turned `[text](https://a.org)`
   into `[text]([[https://a.org][a.org]])`.
+- `--fix` keeps the space after the stars of a heading without title. ORG002 and
+  ORG014 removed it, which makes the heading plain text for Org: its content and
+  properties joined the section above. If you ran `--fix` with an earlier version,
+  look for these lines with `grep -rnE --include='*.org' '^\*+[[:cntrl:]]?$' .`.
+- `--fix` no longer makes a heading of `*<TAB>text`, which Org reads as text.
+  ORG003 still reports the tab.
+- `--fix` keeps the no-break spaces at the end of a line, as `--check` does not
+  report them.
+- A line of stars alone, such as `***`, is no longer read as a heading.
 
 ## [0.2.0] - 2026-12-22
 

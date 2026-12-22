@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use super::Rule;
 use crate::{
     document::Document,
-    line_kind::{is_drawer_end, is_drawer_start, is_property_drawer_start, VERBATIM_BLOCKS},
+    line_kind::{
+        heading_level, is_drawer_end, is_drawer_start, is_property_drawer_start, VERBATIM_BLOCKS,
+    },
     violation::Violation,
 };
 
@@ -50,7 +52,7 @@ impl Bounds {
         let mut heading_lines = Vec::new();
 
         for (line_idx, line) in lines.iter().enumerate() {
-            if is_section_start(line) {
+            if heading_level(line).is_some() {
                 heading_lines.push(line_idx);
             } else if let Some(end_marker) = end_marker(line) {
                 end_lines.entry(end_marker).or_default().push(line_idx);
@@ -79,12 +81,6 @@ impl Bounds {
 fn first_after(sorted_lines: &[usize], line_idx: usize) -> Option<usize> {
     let position = sorted_lines.partition_point(|&candidate| candidate <= line_idx);
     sorted_lines.get(position).copied()
-}
-
-/// Stars followed by a space. Without it, as in a line of code made of a
-/// single `*`, Org sees no heading.
-fn is_section_start(line: &str) -> bool {
-    line.starts_with('*') && line.trim_start_matches('*').starts_with(' ')
 }
 
 fn opening(line: &str) -> Option<Opening> {

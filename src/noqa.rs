@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::{
     inline_markup::raw_markup_end,
-    line_kind::{classify_lines, element_starts, LineKind},
+    line_kind::{classify_lines, element_starts, trim_line_end, LineKind},
 };
 
 /// Directive on its own line disabling rules from that line to the end.
@@ -54,7 +54,7 @@ impl Directive {
             ));
         }
 
-        let text = line[..self.comment_start].trim_end();
+        let text = trim_line_end(&line[..self.comment_start]);
         (!text.is_empty()).then(|| text.to_string())
     }
 }

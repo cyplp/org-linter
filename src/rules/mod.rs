@@ -277,7 +277,7 @@ mod tests {
 
     /// Documents mixing every fixable problem, including the cases that
     /// broke fixes before: accents, wide characters, indentation, blocks.
-    const MESSY_DOCUMENTS: [&str; 9] = [
+    const MESSY_DOCUMENTS: [&str; 10] = [
         "* H  \n\n\n\ntext\twith tab \nSee https://a.org. and =https://b.org=\n\n\n",
         "* Café\n\n- item\n  | é | ab |\n  |-+-|\n  | x | 日本 |\n\n|a|b|\n| ccc |\n",
         "* H\n\n#+BEGIN_SRC makefile\nall:\n\techo  \n\n\n#+END_SRC\n\t\nend",
@@ -288,6 +288,8 @@ mod tests {
         // Useless directives, one of them between two blank lines.
         "* H\n\n# noqa-next-line: ORG005\n\ntext # noqa: ORG002, ORG003\n",
         "* Shopping [0/2]\n\n- [X] bread\n- [ ] milk\n",
+        // Headings without title.
+        "* H\n** \t\n:PROPERTIES:\n:ID: 1\n:END:\n** # noqa: ORG003\n",
         // Pasted from Markdown.
         "* H\n\nSee [a](https://a.org).\n\n```make\nall:\n\techo  \n```\n",
     ];

@@ -388,13 +388,32 @@ fn find_block_end(lines: &[String], from_idx: usize, name: &str) -> Option<usize
         .map(|offset| from_idx + offset)
 }
 
-fn heading_level(line: &str) -> Option<usize> {
+/// Level of the heading that the line is, whatever is around it. The space
+/// after the stars makes the heading: Org reads stars alone as text.
+pub(crate) fn heading_level(line: &str) -> Option<usize> {
     let level = line.chars().take_while(|&ch| ch == '*').count();
     if level == 0 {
         return None;
     }
-    let rest = &line[level..];
-    (rest.is_empty() || rest.starts_with(' ')).then_some(level)
+    line[level..].starts_with(' ').then_some(level)
+}
+
+/// The line without its trailing spaces and tabs, except the space without which a
+/// heading that has no title would become text: its content would then belong
+/// to the section above.
+///
+/// ```
+/// use org_linter::line_kind::trim_line_end;
+///
+/// assert_eq!(["* Title  ", "**  "].map(trim_line_end), ["* Title", "** "]);
+/// ```
+pub fn trim_line_end(line: &str) -> &str {
+    let trimmed = line.trim_end_matches([' ', '\t']);
+    if heading_level(line).is_some() && heading_level(trimmed).is_none() {
+        &line[..=trimmed.len()]
+    } else {
+        trimmed
+    }
 }
 
 fn is_planning_line(line: &str) -> bool {
@@ -663,7 +682,10 @@ mod tests {
 
     #[test]
     fn star_without_space_is_not_heading() {
-        assert_eq!(kinds("*bold* text\n**\n"), vec![Text, Heading { level: 2 }]);
+        assert_eq!(
+            kinds("*bold* text\n***\n** \n"),
+            vec![Text, Text, Heading { level: 2 }]
+        );
     }
 
     #[test]

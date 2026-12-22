@@ -61,20 +61,19 @@ mod tests {
 
     #[test]
     fn what_is_around_a_title_is_not_one() {
-        // As read by Emacs, except the last two: it takes a cookie for a title,
-        // and does not read stars alone as a heading.
+        // As read by Emacs, except the last one: it takes a cookie for a title.
         let content = concat!(
             "* \n* DONE  \n* [#A]\n* TODO [#A] :a:b_c:\n* COMMENT\n* TODO COMMENT :a:\n",
-            "* TODO [1/3]\n*\n",
+            "* TODO [1/3]\n",
         );
-        assert_eq!(reported_lines(content), [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(reported_lines(content), [1, 2, 3, 4, 5, 6, 7]);
     }
 
     #[test]
     fn any_other_text_is_a_title() {
         let content = concat!(
             "* TODO TODO\n* NEXT\n* todo\n* ::\n* [#10]\n* :not a tag:\n",
-            "* [[#custom-id]]\n* <2026-01-01 Thu>\n* COMMENT Title :a:\n",
+            "***\n* [[#custom-id]]\n* <2026-01-01 Thu>\n* COMMENT Title :a:\n",
             "#+BEGIN_SRC org\n* TODO\n#+END_SRC\n",
         );
         assert_eq!(reported_lines(content), [0; 0]);

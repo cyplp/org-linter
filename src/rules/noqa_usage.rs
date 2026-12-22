@@ -247,6 +247,14 @@ mod tests {
     }
 
     #[test]
+    fn fix_leaves_a_heading_without_title() {
+        assert_eq!(
+            fixed("* H\n** # noqa: ORG003\n"),
+            (1, "* H\n** \n".to_string())
+        );
+    }
+
+    #[test]
     fn fix_keeps_directives_that_silence_the_rule_itself() {
         let content = "* H\n# noqa: ORG002, ORG014\ntext\n";
 

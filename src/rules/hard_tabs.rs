@@ -3,7 +3,7 @@ use unicode_width::UnicodeWidthChar;
 use super::{FixStage, Fixable, Rule};
 use crate::{
     document::Document,
-    line_kind::{property_value_start, LineKind},
+    line_kind::{heading_level, property_value_start, LineKind},
     noqa::NoqaMap,
     violation::Violation,
 };
@@ -94,7 +94,10 @@ impl Fixable for HardTabs {
             }
 
             let fixed = fixed_line(line, line_kinds[line_idx], self.tab_width);
-            if fixed != *line {
+            // `*<TAB>text` is text for Org: only its author knows whether it
+            // was meant as a heading.
+            let creates_heading = heading_level(line).is_none() && heading_level(&fixed).is_some();
+            if fixed != *line && !creates_heading {
                 *line = fixed;
                 count += 1;
             }
@@ -179,6 +182,12 @@ mod tests {
             "#+TITLE: e      f",
         ];
         assert_eq!(expanded(content, 8), expected);
+    }
+
+    #[test]
+    fn fix_does_not_make_headings() {
+        let content = "*\ttext\n**\t\n* Title\tend\n";
+        assert_eq!(expanded(content, 8), vec!["*\ttext", "**\t", "* Title end"]);
     }
 
     #[test]

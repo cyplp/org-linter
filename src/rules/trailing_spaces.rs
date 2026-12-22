@@ -1,7 +1,7 @@
 use super::{FixStage, Fixable, Rule};
-use crate::{document::Document, noqa::NoqaMap, violation::Violation};
+use crate::{document::Document, line_kind::trim_line_end, noqa::NoqaMap, violation::Violation};
 
-/// ORG002 – No trailing whitespace.
+/// ORG002 – No trailing whitespace, except the space of an empty heading.
 pub struct TrailingSpaces;
 
 impl Rule for TrailingSpaces {
@@ -18,7 +18,7 @@ impl Rule for TrailingSpaces {
             .iter()
             .enumerate()
             .filter(|(line_idx, _)| !line_kinds[*line_idx].is_verbatim())
-            .filter(|(_, line)| line.ends_with([' ', '\t']))
+            .filter(|(_, line)| trim_line_end(line) != *line)
             .map(|(line_idx, _)| Violation::new(self.id(), line_idx + 1, "Trailing whitespace"))
             .collect()
     }
@@ -41,7 +41,7 @@ impl Fixable for TrailingSpaces {
             {
                 continue;
             }
-            let trimmed = line.trim_end().to_string();
+            let trimmed = trim_line_end(line).to_string();
             if trimmed != *line {
                 *line = trimmed;
                 count += 1;
@@ -77,6 +77,31 @@ mod tests {
             (count, document.lines),
             (2, vec!["hello".to_string(), "world".to_string()])
         );
+    }
+
+    #[test]
+    fn empty_headings_keep_the_space_that_makes_them() {
+        let mut document = Document::from_content("* A\n** \n:PROPERTIES:\n:ID: 1\n:END:\n*  \t\n");
+
+        let expected = vec![Violation::new("ORG002", 6, "Trailing whitespace")];
+        assert_eq!(TrailingSpaces.check(&document), expected);
+
+        let count = TrailingSpaces.fix(&mut document, &NoqaMap::default());
+        assert_eq!(
+            (count, document.content()),
+            (1, "* A\n** \n:PROPERTIES:\n:ID: 1\n:END:\n* \n".to_string())
+        );
+    }
+
+    #[test]
+    fn no_break_spaces_are_text() {
+        // Without its last character, Org would read `TODO` as a keyword.
+        let content = "* TODO\u{a0}\n";
+        let mut document = Document::from_content(content);
+
+        assert_eq!(TrailingSpaces.check(&document), vec![]);
+        assert_eq!(TrailingSpaces.fix(&mut document, &NoqaMap::default()), 0);
+        assert_eq!(document.content(), content);
     }
 
     #[test]

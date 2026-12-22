@@ -328,8 +328,7 @@ ORG028 checks `#+KEYWORD:`, `#+BEGIN_X` and `#+END_X`, never what follows. In
 `#+BEGIN_Theorem`, it leaves `Theorem` alone: it is the name of the LaTeX
 environment, or of the HTML class, that the block is exported to.
 
-Org writes `#+RESULTS:` in uppercase above the results of a source block, unless
-the line already exists. With `keyword_case = "lower"`, set
+Org inserts `#+RESULTS:` in uppercase above the results of a source block. With `keyword_case = "lower"`, set
 `org-babel-results-keyword` to `"results"` in Emacs.
 
 ### ORG020, ORG031 and other files

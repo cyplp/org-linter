@@ -54,19 +54,23 @@ pub struct KeywordCaseRule {
 fn keyword_range(line: &str) -> Option<Range<usize>> {
     let start = line.len() - line.trim_start().len() + KEYWORD_PREFIX.len();
     let after_prefix = line.trim_start().strip_prefix(KEYWORD_PREFIX)?;
-    let length = after_prefix
-        .find(|ch: char| !ch.is_ascii_alphanumeric() && !matches!(ch, '-' | '_'))
-        .unwrap_or(after_prefix.len());
-    let (keyword, rest) = after_prefix.split_at(length);
+    let word_length = after_prefix.find([' ', '\t']).unwrap_or(after_prefix.len());
 
-    let is_end_of_word = rest.is_empty() || rest.starts_with([' ', '\t']);
-    if let Some(block_name) = block_name(keyword).filter(|_| is_end_of_word) {
+    // Before looking for a keyword: any character may be in the name of a
+    // block, even the colon of `#+BEGIN_Note:`.
+    let word = &after_prefix[..word_length];
+    if let Some(block_name) = block_name(word) {
         let is_org_block = ORG_BLOCKS
             .iter()
             .any(|org_block| org_block.eq_ignore_ascii_case(block_name));
         let kept_length = if is_org_block { 0 } else { block_name.len() };
-        return Some(start..start + length - kept_length);
+        return Some(start..start + word.len() - kept_length);
     }
+
+    let length = after_prefix
+        .find(|ch: char| !ch.is_ascii_alphanumeric() && !matches!(ch, '-' | '_'))
+        .unwrap_or(after_prefix.len());
+    let (keyword, rest) = after_prefix.split_at(length);
 
     let can_have_brackets = BRACKET_KEYWORDS
         .iter()
@@ -198,6 +202,16 @@ mod tests {
         assert_eq!(
             [KeywordCase::Lower, KeywordCase::Upper].map(|case| fixed(MIXED, case)),
             [(6, lower.to_string()), (4, upper.to_string())]
+        );
+    }
+
+    #[test]
+    fn names_of_special_blocks_are_left_alone() {
+        let content = "#+BEGIN_Theorem*\n#+END_Foo:Bar\n#+BEGIN_Théorème :a B\n#+BEGIN_SRC:\n";
+        let expected = "#+begin_Theorem*\n#+end_Foo:Bar\n#+begin_Théorème :a B\n#+begin_SRC:\n";
+        assert_eq!(
+            fixed(content, KeywordCase::Lower),
+            (4, expected.to_string())
         );
     }
 

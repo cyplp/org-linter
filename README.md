@@ -197,6 +197,7 @@ org-linter --stats ~/notes
 | ORG020 | Each `ID` and `CUSTOM_ID` must be set only once in a file                 |         |
 | ORG021 | Links to a heading or a `CUSTOM_ID` of the file must lead to one          |         |
 | ORG022 | Links to files must lead to an existing one                               |         |
+| ORG023 | Each footnote must have a definition and a reference                      |         |
 
 ### ORG003 and property values
 

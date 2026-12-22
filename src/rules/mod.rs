@@ -110,6 +110,7 @@ mod duplicate_identifiers;
 mod file_ends_newline;
 mod file_links;
 mod first_line_heading;
+mod footnotes;
 mod hard_tabs;
 mod has_heading;
 mod heading_blank_lines;
@@ -133,6 +134,7 @@ pub use duplicate_identifiers::DuplicateIdentifiers;
 pub use file_ends_newline::FileEndsNewline;
 pub use file_links::{FileLinks, FileLocator, UnknownFiles};
 pub use first_line_heading::FirstLineHeading;
+pub use footnotes::Footnotes;
 pub use hard_tabs::HardTabs;
 pub use has_heading::HasHeading;
 pub use heading_blank_lines::HeadingBlankLines;
@@ -235,6 +237,7 @@ fn text_rules(settings: &RuleSettings, ports: RulePorts) -> Vec<Box<dyn Rule>> {
         Box::new(DuplicateIdentifiers),
         Box::new(InternalLinks),
         Box::new(FileLinks::new(ports.file_locator)),
+        Box::new(Footnotes),
     ]
 }
 

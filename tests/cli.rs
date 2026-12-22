@@ -411,6 +411,31 @@ fn fix_fails_when_a_file_cannot_be_written() {
 
 #[cfg(unix)]
 #[test]
+fn interrupted_write_keeps_the_original_file() {
+    let dir = TempDir::new().unwrap();
+    let file_path = dir.path().join("notes.org");
+    let content = "text  \n".repeat(1000);
+    fs::write(&file_path, &content).unwrap();
+
+    // The system kills the process once it has written one block of a file.
+    let status = Command::new("sh")
+        .args([
+            "-c",
+            "ulimit -f 1; exec \"$0\" --fix --select ORG002 \"$1\"",
+        ])
+        .arg(env!("CARGO_BIN_EXE_org-linter"))
+        .arg(&file_path)
+        .status()
+        .unwrap();
+
+    assert_eq!(
+        (status.success(), fs::read_to_string(&file_path).unwrap()),
+        (false, content)
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn unreadable_directory_fails_check() {
     use std::os::unix::fs::PermissionsExt;
 

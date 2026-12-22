@@ -5,6 +5,7 @@ use std::path::Path;
 
 use crate::{
     document::Document,
+    file_writer::replace_content,
     line_kind::element_starts,
     noqa::{is_next_line_directive, NoqaMap, FILE_DIRECTIVE, NEXT_LINE_DIRECTIVE},
     plain_list::{indent_width, item_content_indent, previous_items},
@@ -156,7 +157,7 @@ pub fn fix_file(path: &Path, options: &LintOptions) -> Result<usize, FileError> 
     let total = fix_all(&options.enabled_rules(), &mut doc);
 
     if total > 0 {
-        std::fs::write(path, doc.content()).map_err(FileError::Write)?;
+        replace_content(path, &doc.content()).map_err(FileError::Write)?;
     }
     Ok(total)
 }
@@ -172,7 +173,7 @@ pub fn add_noqa_to_file(path: &Path, options: &LintOptions) -> Result<usize, Fil
     }
     let count = apply_noqa_comments(&mut doc, &violations);
     if count > 0 {
-        std::fs::write(path, doc.content()).map_err(FileError::Write)?;
+        replace_content(path, &doc.content()).map_err(FileError::Write)?;
     }
     Ok(count)
 }

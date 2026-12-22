@@ -73,6 +73,11 @@ read, or a fixed file that cannot be written back, does not: the other
 files are still processed, but the status is `2` even when violations
 were found, since those of the file in error are unknown.
 
+`--fix` and `--add-noqa` write a new file, then put it in place of the
+original: a full disk or a killed process does not truncate your notes.
+Files with several hard links, or in a directory you cannot write to, are
+overwritten in place, without this protection.
+
 ## Configuration
 
 org-linter reads `.org-linter.toml` from the current directory, or from the
@@ -268,6 +273,7 @@ cargo run -- --check path/to/file.org
 
 - `src/main.rs`: CLI entry point (clap).
 - `src/linter.rs`: checks, fixes and `noqa` insertion for a single file.
+- `src/file_writer.rs`: writes a file back without ever truncating it.
 - `src/walker.rs`: collects `.org` files from paths.
 - `src/inline_markup.rs`: finds links, code, LaTeX... inside a line.
 - `src/noqa.rs`: parses `# noqa` comments.

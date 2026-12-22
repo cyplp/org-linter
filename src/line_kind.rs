@@ -69,7 +69,7 @@ pub(crate) const VERBATIM_BLOCKS: [&str; 5] = ["SRC", "EXAMPLE", "EXPORT", "COMM
 
 const BLOCK_BEGIN_PREFIX: &str = "#+BEGIN_";
 
-const PLANNING_KEYWORDS: [&str; 3] = ["SCHEDULED:", "DEADLINE:", "CLOSED:"];
+pub(crate) const PLANNING_KEYWORDS: [&str; 3] = ["SCHEDULED:", "DEADLINE:", "CLOSED:"];
 
 const NOQA_DIRECTIVE_PREFIXES: [&str; 2] = ["# noqa:", "# noqa-next-line:"];
 

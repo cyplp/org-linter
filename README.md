@@ -190,6 +190,7 @@ org-linter --stats ~/notes
 | ORG013 | HTTP/HTTPS URLs must be wrapped in Org link markup                        |    ✓    |
 | ORG014 | `# noqa` comments must name known rules, and silence a violation of each  |    ✓    |
 | ORG015 | Blocks and drawers must be closed                                         |         |
+| ORG016 | Planning must be on the line right after its heading                      |         |
 
 ### ORG003 and property values
 

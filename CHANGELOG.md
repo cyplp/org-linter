@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
 
 - ORG015 reports the blocks and drawers that are not closed, or that a heading
   cuts, and the end lines that close nothing.
+- ORG016 reports the `SCHEDULED:`, `DEADLINE:` and `CLOSED:` lines that Org ignores
+  because they do not follow a heading.
 
 ## [0.2.0] - 2026-12-22
 

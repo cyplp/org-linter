@@ -239,7 +239,11 @@ pub fn indent_width(line: &str) -> usize {
 /// Bullet of the item starting on `line`, as `org-item-re` reads it: `-`,
 /// `+`, `1.`, `1)`, or `*` when indented (it is a heading otherwise).
 pub(crate) fn bullet(line: &str) -> Option<&str> {
-    let first_word = line.split_whitespace().next()?;
+    // Org only knows these two blanks here, not the no-break space.
+    let first_word = line
+        .trim_start_matches([' ', '\t'])
+        .split([' ', '\t'])
+        .next()?;
     let is_bullet = match first_word {
         "-" | "+" => true,
         "*" => line.starts_with([' ', '\t']),

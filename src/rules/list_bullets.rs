@@ -200,15 +200,18 @@ mod tests {
             "- a\n  + b\n    1. c\n    2. d\n  + e\n- f\n\ntext\n+ g\n\n\n- h\n",
             // In a block, and after a heading.
             "- a\n  #+begin_quote\n  + b\n  #+end_quote\n- c\n* H\n+ d\n",
+            // Text for Org: a no-break space does not end a bullet.
+            "- a\n+\u{a0}b\n",
         ];
         let violations =
             contents.map(|content| ListBullets.check(&Document::from_content(content)));
-        assert_eq!(violations, [vec![], vec![]]);
+        assert_eq!(violations, [vec![], vec![], vec![]]);
     }
 
     #[test]
     fn fix_respects_noqa() {
-        let content = "- a\n# noqa-next-line: ORG029\n+ b\n";
+        // Not indented, the comment would end the list.
+        let content = "- a\n  # noqa-next-line: ORG029\n+ b\n";
         assert_eq!(fixed(content), (0, content.to_string()));
     }
 }

@@ -29,11 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
 - ORG027 reports the headings that have the same title and the same parent.
 - A rule may be disabled by default: `enable` in the configuration, or `--select`,
   runs it, and `--list-rules` tells which ones are.
+- ORG028 reports the keywords that are not in lowercase, or uppercase with
+  `keyword_case`. `--fix` converts them. Disabled by default.
 
 ### Changed
 
 - Library: `all_rules` takes `RulePorts` instead of a title resolver.
-- Library: `LintOptions` has a new field, `enabled`, and `Config`, `enable`.
+- Library: `LintOptions`, `Config` and `RuleSettings` have new fields, for `enable`
+  and for the settings of the new rules.
 
 ### Fixed
 

@@ -301,7 +301,7 @@ mod tests {
 
     #[test]
     fn fixes_leave_the_code_of_a_cut_block_untouched() {
-        let content = "* H\n\n#+BEGIN_SRC make\n* a\n\tb  \n\n\n\n#+END_SRC\n";
+        let content = "* H\n\n#+begin_src make\n* a\n\tb  \n\n\n\n#+end_src\n";
         let mut document = Document::from_content(content);
         let rules = all_rules(&RuleSettings::default(), RulePorts::default());
 

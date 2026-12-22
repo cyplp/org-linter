@@ -211,7 +211,7 @@ mod tests {
         fix_all(&rules, &mut document);
 
         let expected = "* H\n\n[[https://a.org][a]], [b](#b)\n\n\
-                        #+BEGIN_SRC make\nall:\n\techo  \n\n\n#+END_SRC\n";
+                        #+begin_src make\nall:\n\techo  \n\n\n#+end_src\n";
         assert_eq!(document.content(), expected);
     }
 }

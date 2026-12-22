@@ -17,7 +17,8 @@
 //! ```
 //!
 //! Rules report every violation, even those that a `# noqa` comment silences.
-//! [`linter::check_file`] takes these comments into account.
+//! [`linter::check_file`] takes these comments into account, and only runs the
+//! rules that are enabled.
 
 pub mod config;
 pub mod document;

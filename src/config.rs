@@ -19,6 +19,9 @@
 //!
 //! [ORG013]
 //! timeout_secs = 5
+//!
+//! [ORG028]
+//! keyword_case = "upper"
 //! ```
 
 use std::fmt;
@@ -26,7 +29,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::rules::RuleSettings;
+use crate::rules::{KeywordCase, RuleSettings};
 
 pub const CONFIG_FILE_NAME: &str = ".org-linter.toml";
 
@@ -54,6 +57,8 @@ pub struct Config {
     pub table_format: TableFormatConfig,
     #[serde(default, rename = "ORG013")]
     pub bare_url: BareUrlConfig,
+    #[serde(default, rename = "ORG028")]
+    pub keyword_case: KeywordCaseConfig,
 }
 
 #[derive(Debug, Default, PartialEq, Deserialize)]
@@ -85,6 +90,12 @@ pub struct TableFormatConfig {
 #[serde(deny_unknown_fields)]
 pub struct BareUrlConfig {
     pub timeout_secs: Option<u64>,
+}
+
+#[derive(Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeywordCaseConfig {
+    pub keyword_case: Option<KeywordCase>,
 }
 
 #[derive(Debug)]
@@ -164,6 +175,10 @@ impl Config {
                 .table_format
                 .descriptive_links
                 .unwrap_or(settings.has_descriptive_links),
+            keyword_case: self
+                .keyword_case
+                .keyword_case
+                .unwrap_or(settings.keyword_case),
         }
     }
 }
@@ -198,7 +213,7 @@ mod tests {
             dir.path(),
             "enable = [\"ORG002\"]\nignore = [\"ORG007\"]\nexclude = [\"archive/**\"]\n[ORG003]\ntab_width = 4\n[ORG004]\nmax_blank_lines = 2\n\
              [ORG005]\nmax_line_length = 100\n[ORG012]\ndescriptive_links = false\n\
-             [ORG013]\ntimeout_secs = 5\n",
+             [ORG013]\ntimeout_secs = 5\n[ORG028]\nkeyword_case = \"upper\"\n",
         );
 
         let expected = Config {
@@ -217,6 +232,9 @@ mod tests {
             },
             bare_url: BareUrlConfig {
                 timeout_secs: Some(5),
+            },
+            keyword_case: KeywordCaseConfig {
+                keyword_case: Some(KeywordCase::Upper),
             },
         };
         assert_eq!(Config::load(&path).unwrap(), expected);

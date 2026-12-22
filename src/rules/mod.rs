@@ -125,6 +125,7 @@ mod has_heading;
 mod heading_blank_lines;
 mod heading_increment;
 mod internal_links;
+mod keyword_case;
 mod line_length;
 mod markdown_syntax;
 mod multiple_blank_lines;
@@ -153,6 +154,7 @@ pub use has_heading::HasHeading;
 pub use heading_blank_lines::HeadingBlankLines;
 pub use heading_increment::HeadingIncrement;
 pub use internal_links::InternalLinks;
+pub use keyword_case::{KeywordCase, KeywordCaseRule};
 pub use line_length::LineLength;
 pub use markdown_syntax::MarkdownSyntax;
 pub use multiple_blank_lines::MultipleBlankLines;
@@ -181,6 +183,8 @@ pub struct RuleSettings {
     pub max_line_length: usize,
     /// Measure links by their description in tables (ORG012).
     pub has_descriptive_links: bool,
+    /// Case of the keywords (ORG028).
+    pub keyword_case: KeywordCase,
 }
 
 impl Default for RuleSettings {
@@ -191,6 +195,7 @@ impl Default for RuleSettings {
             max_blank_lines: MultipleBlankLines::default().max,
             max_line_length: LineLength::default().max_len,
             has_descriptive_links: TableFormat::default().has_descriptive_links,
+            keyword_case: KeywordCaseRule::default().case,
         }
     }
 }
@@ -214,7 +219,9 @@ impl Default for RulePorts {
     }
 }
 
-/// Build the ordered list of all rules, the single rule registry.
+/// Build the ordered list of all rules, the single rule registry. Those that
+/// are not enabled by default are in it: whether to run them is the choice of the
+/// caller.
 pub fn all_rules(settings: &RuleSettings, ports: RulePorts) -> Vec<Box<dyn Rule>> {
     let mut rules = text_rules(settings, ports.clone());
     rules.push(Box::new(NoqaUsage::new(text_rules(settings, ports))));
@@ -258,6 +265,9 @@ fn text_rules(settings: &RuleSettings, ports: RulePorts) -> Vec<Box<dyn Rule>> {
         Box::new(SourceBlockLanguage),
         Box::new(EmptyHeadings),
         Box::new(SiblingTitles),
+        Box::new(KeywordCaseRule {
+            case: settings.keyword_case,
+        }),
     ]
 }
 
@@ -309,7 +319,7 @@ mod tests {
     /// tables, code with tabs and trailing spaces. Fixes must not touch them.
     const CLEAN_DOCUMENTS: [&str; 3] = [
         concat!(
-            "#+TITLE: Clean\n",
+            "#+title: Clean\n",
             "\n",
             "* Heading\n",
             "\n",
@@ -320,10 +330,10 @@ mod tests {
             "  |------+-----|\n",
             "  | a    |   1 |\n",
             "\n",
-            "#+BEGIN_SRC makefile\n",
+            "#+begin_src makefile\n",
             "all:\n",
             "\techo done  \n",
-            "#+END_SRC\n",
+            "#+end_src\n",
         ),
         concat!(
             "* Tables\n",
@@ -452,8 +462,8 @@ mod tests {
         assert_eq!(
             fix_order,
             vec![
-                "ORG019", "ORG003", "ORG013", "ORG018", "ORG024", "ORG002", "ORG004", "ORG009",
-                "ORG012", "ORG014"
+                "ORG019", "ORG003", "ORG013", "ORG018", "ORG024", "ORG028", "ORG002", "ORG004",
+                "ORG009", "ORG012", "ORG014"
             ]
         );
     }
@@ -490,7 +500,7 @@ mod tests {
             fixable_ids,
             vec![
                 "ORG002", "ORG003", "ORG004", "ORG009", "ORG012", "ORG013", "ORG018", "ORG019",
-                "ORG024", "ORG014"
+                "ORG024", "ORG028", "ORG014"
             ]
         );
     }

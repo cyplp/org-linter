@@ -91,7 +91,7 @@ Every setting is optional:
 ```toml
 # Rules run besides those enabled by default (--list-rules tells which are not).
 # With --select, only the rules it names run.
-enable = []
+enable = ["ORG028"]
 
 # Rules never run, even if enabled (the --ignore option adds to this list)
 ignore = ["ORG007"]
@@ -114,6 +114,9 @@ descriptive_links = false   # default: true, like org-link-descriptive
 
 [ORG013]
 timeout_secs = 5        # default: 3, for each page with --fetch-titles
+
+[ORG028]
+keyword_case = "upper"  # default: "lower"
 ```
 
 `exclude` takes glob patterns, close to those of `.gitignore`. A pattern
@@ -206,6 +209,7 @@ org-linter --stats ~/notes
 | ORG025 | Source blocks must name their language                                    |         |
 | ORG026 | Headings must have a title                                                |         |
 | ORG027 | Headings under the same parent must have different titles                 |         |
+| ORG028 | Keywords must all be in the same case (disabled by default)               |    ✓    |
 
 ### ORG003 and the tabs it keeps
 
@@ -314,6 +318,16 @@ alone when the right count is not certain:
 - a child heading starting with a word in capitals, such as `NEXT`, that may be
   a TODO keyword of your Emacs configuration. Set the keywords in the file with
   `#+TODO:` to have them counted.
+
+### ORG028 and case
+
+ORG028 checks `#+KEYWORD:`, `#+BEGIN_X` and `#+END_X`, never what follows. In
+`#+BEGIN_Theorem`, it leaves `Theorem` alone: it is the name of the LaTeX
+environment, or of the HTML class, that the block is exported to.
+
+Org writes `#+RESULTS:` in uppercase above the results of a source block, unless
+the line already exists. With `keyword_case = "lower"`, set
+`org-babel-results-keyword` to `"results"` in Emacs.
 
 ### org-roam notes
 

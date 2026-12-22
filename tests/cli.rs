@@ -236,6 +236,37 @@ fn unknown_ignored_rule_in_config_is_a_usage_error() {
 }
 
 #[test]
+fn invalid_options_are_reported_without_org_files() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("bad.toml"), "ignore = [\"ORG05\"]\n").unwrap();
+    fs::create_dir(dir.path().join("empty")).unwrap();
+    let option_sets = [
+        ["--config", "missing.toml"],
+        ["--config", "bad.toml"],
+        ["--select", "ORG05"],
+        ["--ignore", "ORG05"],
+    ];
+
+    let outcomes = option_sets.map(|[option, value]| {
+        let output = run_linter_in(dir.path(), &[option, value, "empty"]);
+        (
+            output.status.code(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    });
+
+    let unknown_rule = "unknown rule ID(s): ORG05 (see --list-rules)\n";
+    let expected = [
+        "missing.toml: cannot read configuration: No such file or directory (os error 2)\n",
+        unknown_rule,
+        unknown_rule,
+        unknown_rule,
+    ]
+    .map(|message| (Some(2), message.to_string()));
+    assert_eq!(outcomes, expected);
+}
+
+#[test]
 fn fix_warns_about_unfixable_selected_rules() {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("notes.org"), "* H\n").unwrap();

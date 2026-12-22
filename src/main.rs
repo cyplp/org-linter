@@ -145,14 +145,8 @@ fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
         return Ok(ERROR_EXIT_CODE);
     }
 
-    let mut status = RunStatus::default();
-    let files = collect_files(&cli.paths, &mut status);
-
-    if files.is_empty() {
-        print_stderr!("No .org files found.");
-        return Ok(status.exit_code(cli.check));
-    }
-
+    // Checked even when there is nothing to lint: a typo in a CI job must not
+    // wait for the first .org file to show up.
     let config = match load_config(cli.config.as_deref()) {
         Ok(config) => config,
         Err(err) => {
@@ -179,6 +173,14 @@ fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
                 unfixable_ids.join(", ")
             );
         }
+    }
+
+    let mut status = RunStatus::default();
+    let files = collect_files(&cli.paths, &mut status);
+
+    if files.is_empty() {
+        print_stderr!("No .org files found.");
+        return Ok(status.exit_code(cli.check));
     }
 
     if cli.add_noqa {

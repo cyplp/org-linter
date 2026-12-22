@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
 - `--fix` keeps the no-break spaces at the end of a line, as `--check` does not
   report them.
 - A line of stars alone, such as `***`, is no longer read as a heading.
+- The lines of LaTeX environments are left as written: `--fix` could make a table,
+  a link or a list of them.
 
 ## [0.2.0] - 2026-12-22
 

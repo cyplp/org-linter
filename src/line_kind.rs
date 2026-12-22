@@ -4,6 +4,7 @@
 //! block...) before deciding whether it violates anything. Doing it in one
 //! place keeps every rule consistent with Org's syntax.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 /// What a line is in the structure of an Org document.
@@ -28,6 +29,9 @@ pub enum LineKind {
     BlockBoundary,
     /// Line inside a verbatim block: code or text Org does not parse.
     InsideBlock,
+    /// Line of a LaTeX environment, from `\begin{x}` to `\end{x}`, both
+    /// included: Org copies it as written.
+    LatexEnvironment,
     TableRow,
     /// `#` alone or followed by a space.
     Comment,
@@ -64,11 +68,14 @@ impl LineKind {
         )
     }
 
-    /// Lines of verbatim blocks: rules must neither interpret nor rewrite
-    /// them. The `#+BEGIN_`/`#+END_` lines are included, their header
-    /// arguments are not Org text either.
+    /// Lines of verbatim blocks and of LaTeX environments: rules must neither
+    /// interpret nor rewrite them. The `#+BEGIN_`/`#+END_` lines are included,
+    /// their header arguments are not Org text either.
     pub fn is_verbatim(self) -> bool {
-        matches!(self, LineKind::BlockBoundary | LineKind::InsideBlock)
+        matches!(
+            self,
+            LineKind::BlockBoundary | LineKind::InsideBlock | LineKind::LatexEnvironment
+        )
     }
 }
 
@@ -77,6 +84,9 @@ impl LineKind {
 pub(crate) const VERBATIM_BLOCKS: [&str; 5] = ["SRC", "EXAMPLE", "EXPORT", "COMMENT", "VERSE"];
 
 const BLOCK_BEGIN_PREFIX: &str = "#+BEGIN_";
+
+const LATEX_BEGIN_PREFIX: &str = "\\begin{";
+const LATEX_END_PREFIX: &str = "\\end{";
 
 pub(crate) const PLANNING_KEYWORDS: [&str; 3] = ["SCHEDULED:", "DEADLINE:", "CLOSED:"];
 
@@ -291,6 +301,10 @@ fn element_line_count(kinds: &[LineKind]) -> usize {
             let has_closing_line = kinds.get(1 + inside_count) == Some(&LineKind::BlockBoundary);
             1 + inside_count + usize::from(has_closing_line)
         }
+        LineKind::LatexEnvironment => kinds
+            .iter()
+            .take_while(|kind| **kind == LineKind::LatexEnvironment)
+            .count(),
         LineKind::Heading { .. } => first_line_after_metadata(kinds, 0),
         LineKind::DrawerStart | LineKind::PropertyDrawerStart => drawer_line_count(kinds),
         _ => 1,
@@ -342,9 +356,16 @@ fn mark_verbatim_blocks(lines: &[String], kinds: &mut [Option<LineKind>]) {
     // Once a name has no end line left, none of the following blocks of that
     // name has one: looking for it again from each would be quadratic.
     let mut unclosed_names: Vec<String> = vec![];
+    let latex_bounds = LatexBounds::new(lines);
     let mut line_idx = 0;
 
     while line_idx < lines.len() {
+        if let Some(end_idx) = latex_bounds.environment_end(lines, line_idx) {
+            kinds[line_idx..=end_idx].fill(Some(LineKind::LatexEnvironment));
+            line_idx = end_idx + 1;
+            continue;
+        }
+
         let name = verbatim_block_name(&lines[line_idx])
             .filter(|block_name| !unclosed_names.contains(block_name));
         let Some(name) = name else {
@@ -386,6 +407,90 @@ fn find_block_end(lines: &[String], from_idx: usize, name: &str) -> Option<usize
         .skip(from_idx)
         .position(|line| line.trim().to_ascii_uppercase() == end_marker)
         .map(|offset| from_idx + offset)
+}
+
+/// Lines that end LaTeX environments, by name, and headings, which no
+/// environment goes past. Looked up instead of read again from each
+/// `\begin{x}`: that would be quadratic when nothing is closed.
+struct LatexBounds {
+    end_lines: HashMap<String, Vec<usize>>,
+    heading_lines: Vec<usize>,
+}
+
+impl LatexBounds {
+    fn new(lines: &[String]) -> Self {
+        let mut end_lines: HashMap<String, Vec<usize>> = HashMap::new();
+        for (line_idx, line) in lines.iter().enumerate() {
+            if let Some(name) = ended_latex_name(line) {
+                end_lines.entry(name).or_default().push(line_idx);
+            }
+        }
+
+        // Most documents have no environment.
+        let heading_lines = if end_lines.is_empty() {
+            vec![]
+        } else {
+            (0..lines.len())
+                .filter(|&line_idx| heading_level(&lines[line_idx]).is_some())
+                .collect()
+        };
+        Self {
+            end_lines,
+            heading_lines,
+        }
+    }
+
+    /// Last line of the environment starting at `line_idx`, which may be the
+    /// same line. Org reads one without end as text.
+    fn environment_end(&self, lines: &[String], line_idx: usize) -> Option<usize> {
+        if self.end_lines.is_empty() {
+            return None;
+        }
+
+        let name = started_latex_name(&lines[line_idx])?;
+        let end_idx = first_from(self.end_lines.get(&name)?, line_idx)?;
+        first_from(&self.heading_lines, line_idx)
+            .is_none_or(|heading_idx| end_idx < heading_idx)
+            .then_some(end_idx)
+    }
+}
+
+fn first_from(sorted_lines: &[usize], line_idx: usize) -> Option<usize> {
+    let position = sorted_lines.partition_point(|&candidate| candidate < line_idx);
+    sorted_lines.get(position).copied()
+}
+
+/// `align*` for a line starting with `\begin{align*}`, in lowercase: Org
+/// ignores the case of the name.
+fn started_latex_name(line: &str) -> Option<String> {
+    let trimmed = line.trim_start_matches([' ', '\t']);
+    let prefix = trimmed.get(..LATEX_BEGIN_PREFIX.len())?;
+    if !prefix.eq_ignore_ascii_case(LATEX_BEGIN_PREFIX) {
+        return None;
+    }
+
+    let (name, _) = trimmed[LATEX_BEGIN_PREFIX.len()..].split_once('}')?;
+    latex_name(name)
+}
+
+/// `align*` for a line ending with `\end{align*}`, whatever is before.
+fn ended_latex_name(line: &str) -> Option<String> {
+    let before_brace = line.trim_end_matches([' ', '\t']).strip_suffix('}')?;
+    let (before_name, name) = before_brace.rsplit_once('{')?;
+    let prefix = LATEX_END_PREFIX.trim_end_matches('{');
+    let prefix_start = before_name.len().checked_sub(prefix.len())?;
+    before_name
+        .get(prefix_start..)?
+        .eq_ignore_ascii_case(prefix)
+        .then(|| latex_name(name))?
+}
+
+fn latex_name(name: &str) -> Option<String> {
+    let is_name = !name.is_empty()
+        && name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '*');
+    is_name.then(|| name.to_ascii_lowercase())
 }
 
 /// Level of the heading that the line is, whatever is around it. The space
@@ -518,9 +623,11 @@ fn mark_node_properties(
 
 /// Index of the line, from `from_idx`, that closes a drawer or that no drawer
 /// can go past: a heading, which ends the section, or a line whose kind is
-/// known, in a block or closing another drawer. `lines.len()` if there is none.
+/// known, in a block or closing another drawer. A drawer may hold a LaTeX
+/// environment. `lines.len()` if there is none.
 fn find_drawer_search_end(lines: &[String], kinds: &[Option<LineKind>], from_idx: usize) -> usize {
     (from_idx..lines.len())
+        .filter(|&line_idx| kinds[line_idx] != Some(LineKind::LatexEnvironment))
         .find(|&line_idx| {
             kinds[line_idx].is_some()
                 || heading_level(&lines[line_idx]).is_some()
@@ -692,6 +799,39 @@ mod tests {
     fn noqa_directives_have_their_own_kind() {
         let src = "# noqa: ORG005\n# noqa-next-line: ORG002\n# note\n";
         assert_eq!(kinds(src), vec![NoqaDirective, NoqaDirective, Comment]);
+    }
+
+    #[test]
+    fn latex_environments_are_raw() {
+        let src = concat!(
+            "text\n  \\begin{align*}\n- a\n\n#+TITLE: b\n  x \\END{align*} \n- c\n",
+            "\\begin{a} \\end{a}\n",
+            ":NOTES:\n\\begin{a}\n\\end{a}\n:END:\n",
+        );
+        let expected = [
+            vec![Text],
+            vec![LatexEnvironment; 5],
+            vec![Text, LatexEnvironment],
+            vec![DrawerStart, LatexEnvironment, LatexEnvironment, DrawerEnd],
+        ]
+        .concat();
+        assert_eq!(kinds(src), expected);
+    }
+
+    #[test]
+    fn what_org_does_not_read_as_a_latex_environment_is_text() {
+        let contents = [
+            "\\begin{a}\n- b\n",
+            "\\begin{a}\n\\end{b}\n",
+            "\\begin{a}\n\\end{a} text\n",
+            "\\begin{a b}\n\\end{a b}\n",
+            "text \\begin{a}\n\\end{a}\n",
+        ];
+        assert_eq!(contents.map(kinds), [(); 5].map(|_| vec![Text, Text]));
+        assert_eq!(
+            kinds("\\begin{a}\n* H\n\\end{a}\n"),
+            vec![Text, Heading { level: 1 }, Text]
+        );
     }
 
     #[test]

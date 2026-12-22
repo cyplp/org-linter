@@ -94,7 +94,15 @@ fn can_hide_org_files(error: &walkdir::Error) -> bool {
 }
 
 fn is_org(path: &Path) -> bool {
-    path.extension().and_then(|ext| ext.to_str()) == Some("org")
+    path.extension().and_then(|ext| ext.to_str()) == Some("org") && !is_emacs_lock(path)
+}
+
+/// While `a.org` has unsaved changes, Emacs keeps a lock named `.#a.org` next
+/// to it: a link to nothing, or a file where links are not supported.
+fn is_emacs_lock(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with(".#"))
 }
 
 #[cfg(test)]
@@ -190,6 +198,18 @@ mod tests {
             collect(&[dir.path()]),
             (vec![dir.path().join("notes.org")], vec![])
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn emacs_locks_are_skipped() {
+        let dir = TempDir::new().unwrap();
+        let file_path = dir.path().join("a.org");
+        fs::write(&file_path, "* H\n").unwrap();
+        std::os::unix::fs::symlink("me@host.123:456", dir.path().join(".#a.org")).unwrap();
+        fs::write(dir.path().join(".#b.org"), "me@host.123:456").unwrap();
+
+        assert_eq!(collect(&[dir.path()]), (vec![file_path], vec![]));
     }
 
     #[test]

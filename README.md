@@ -93,6 +93,9 @@ max_blank_lines = 2     # default: 1
 [ORG005]
 max_line_length = 100   # default: 120
 
+[ORG012]
+descriptive_links = false   # default: true, like org-link-descriptive
+
 [ORG013]
 timeout_secs = 5        # default: 3, to fetch page titles with --fix
 ```
@@ -171,6 +174,11 @@ ORG012 accepts tables aligned by Emacs (`C-c C-c`), whatever side their
 cells are aligned on, and `--fix` aligns the cells it rewrites the way
 Emacs does: columns that are mostly numbers to the right, `<l>`, `<c>`
 and `<r>` cookies honored, empty columns one space wide.
+
+A link counts for what Emacs displays of it: `[[https://x.org][x.org]]` is
+five columns wide, so the table only looks aligned with links hidden. If you
+set `org-link-descriptive` to `nil`, set `descriptive_links = false` in the
+configuration to measure links as written.
 
 ### ORG013 and network access
 
@@ -258,6 +266,7 @@ cargo run -- --check path/to/file.org
 - `src/main.rs`: CLI entry point (clap).
 - `src/linter.rs`: checks, fixes and `noqa` insertion for a single file.
 - `src/walker.rs`: collects `.org` files from paths.
+- `src/inline_markup.rs`: finds verbatim text and links inside a line.
 - `src/noqa.rs`: parses `# noqa` comments.
 - `src/plain_list.rs`: finds the items of each plain list.
 - `src/document.rs`: in-memory representation of a file.

@@ -1,5 +1,8 @@
 use super::{FixStage, Fixable, Rule};
-use crate::{document::Document, line_kind::LineKind, noqa::NoqaMap, violation::Violation};
+use crate::{
+    document::Document, inline_markup::verbatim_markup_end, line_kind::LineKind, noqa::NoqaMap,
+    violation::Violation,
+};
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -15,19 +18,6 @@ const GROUP_CLOSINGS: [char; 3] = [')', ']', '>'];
 
 /// Groups nest two levels deep at most in a plain link.
 const MAX_GROUP_DEPTH: usize = 2;
-
-/// Inline markers whose content Org does not parse: `=verbatim=`, `~code~`.
-const VERBATIM_MARKERS: [char; 2] = ['=', '~'];
-
-/// Characters allowed right before an opening emphasis marker, per Org's
-/// `org-emphasis-regexp-components` (start of line and whitespace aside).
-const MARKUP_PRE_CHARS: [char; 5] = ['-', '(', '\'', '"', '{'];
-
-/// Characters allowed right after a closing emphasis marker (end of line and
-/// whitespace aside).
-const MARKUP_POST_CHARS: [char; 13] = [
-    '-', '.', ',', ':', '!', '?', ';', '\'', '"', ')', '}', '\\', '[',
-];
 
 /// Keywords whose value Org parses as text (`org-element-parsed-keywords`).
 ///
@@ -192,36 +182,6 @@ fn angle_link_end(line: &str, pos: usize) -> Option<usize> {
         return None;
     }
     rest.find('>').map(|offset| pos + 1 + offset + 1)
-}
-
-fn is_markup_opening(line: &str, pos: usize) -> bool {
-    let previous = line[..pos].chars().next_back();
-    let next = line[pos..].chars().nth(1);
-    let is_valid_previous =
-        previous.is_none_or(|ch| ch.is_whitespace() || MARKUP_PRE_CHARS.contains(&ch));
-    let is_valid_next = next.is_some_and(|ch| !ch.is_whitespace());
-    is_valid_previous && is_valid_next
-}
-
-fn is_markup_closing(line: &str, pos: usize) -> bool {
-    let previous = line[..pos].chars().next_back();
-    let next = line[pos..].chars().nth(1);
-    let is_valid_previous = previous.is_some_and(|ch| !ch.is_whitespace());
-    let is_valid_next = next.is_none_or(|ch| ch.is_whitespace() || MARKUP_POST_CHARS.contains(&ch));
-    is_valid_previous && is_valid_next
-}
-
-fn verbatim_markup_end(line: &str, pos: usize) -> Option<usize> {
-    let marker = line[pos..].chars().next()?;
-    if !VERBATIM_MARKERS.contains(&marker) || !is_markup_opening(line, pos) {
-        return None;
-    }
-    let content_start = pos + marker.len_utf8();
-    line[content_start..]
-        .match_indices(marker)
-        .map(|(offset, _)| content_start + offset)
-        .find(|&marker_pos| marker_pos > content_start && is_markup_closing(line, marker_pos))
-        .map(|marker_pos| marker_pos + marker.len_utf8())
 }
 
 /// End of a span starting at `pos` whose URLs are not bare: an existing

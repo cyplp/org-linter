@@ -133,6 +133,8 @@ pub struct RuleSettings {
     pub max_blank_lines: usize,
     /// Longest line allowed, in characters (ORG005).
     pub max_line_length: usize,
+    /// Measure links by their description in tables (ORG012).
+    pub has_descriptive_links: bool,
     /// How long to wait for a page title (ORG013).
     pub title_timeout: Duration,
 }
@@ -145,6 +147,7 @@ impl Default for RuleSettings {
             tab_width: HardTabs::default().tab_width,
             max_blank_lines: MultipleBlankLines::default().max,
             max_line_length: LineLength::default().max_len,
+            has_descriptive_links: TableFormat::default().has_descriptive_links,
             title_timeout: DEFAULT_TITLE_TIMEOUT,
         }
     }
@@ -178,7 +181,9 @@ pub fn all_rules(settings: &RuleSettings) -> Vec<Box<dyn Rule>> {
         Box::new(FileEndsNewline),
         Box::new(HasHeading),
         Box::new(SubtreeParent),
-        Box::new(TableFormat),
+        Box::new(TableFormat {
+            has_descriptive_links: settings.has_descriptive_links,
+        }),
         Box::new(BareUrl::new(title_resolver(settings))),
     ]
 }

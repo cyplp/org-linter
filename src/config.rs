@@ -12,6 +12,9 @@
 //! [ORG005]
 //! max_line_length = 100
 //!
+//! [ORG012]
+//! descriptive_links = false
+//!
 //! [ORG013]
 //! timeout_secs = 5
 //! ```
@@ -40,6 +43,8 @@ pub struct Config {
     pub blank_lines: BlankLinesConfig,
     #[serde(default, rename = "ORG005")]
     pub line_length: LineLengthConfig,
+    #[serde(default, rename = "ORG012")]
+    pub table_format: TableFormatConfig,
     #[serde(default, rename = "ORG013")]
     pub bare_url: BareUrlConfig,
 }
@@ -60,6 +65,13 @@ pub struct BlankLinesConfig {
 #[serde(deny_unknown_fields)]
 pub struct LineLengthConfig {
     pub max_line_length: Option<usize>,
+}
+
+#[derive(Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TableFormatConfig {
+    /// Named after `org-link-descriptive`, whose value it must match.
+    pub descriptive_links: Option<bool>,
 }
 
 #[derive(Debug, Default, PartialEq, Deserialize)]
@@ -128,6 +140,10 @@ impl Config {
                 .line_length
                 .max_line_length
                 .unwrap_or(settings.max_line_length),
+            has_descriptive_links: self
+                .table_format
+                .descriptive_links
+                .unwrap_or(settings.has_descriptive_links),
             title_timeout: self
                 .bare_url
                 .timeout_secs
@@ -166,7 +182,8 @@ mod tests {
         let path = write_config(
             dir.path(),
             "ignore = [\"ORG007\"]\n[ORG003]\ntab_width = 4\n[ORG004]\nmax_blank_lines = 2\n\
-             [ORG005]\nmax_line_length = 100\n[ORG013]\ntimeout_secs = 5\n",
+             [ORG005]\nmax_line_length = 100\n[ORG012]\ndescriptive_links = false\n\
+             [ORG013]\ntimeout_secs = 5\n",
         );
 
         let expected = Config {
@@ -177,6 +194,9 @@ mod tests {
             },
             line_length: LineLengthConfig {
                 max_line_length: Some(100),
+            },
+            table_format: TableFormatConfig {
+                descriptive_links: Some(false),
             },
             bare_url: BareUrlConfig {
                 timeout_secs: Some(5),

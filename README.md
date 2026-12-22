@@ -191,6 +191,7 @@ org-linter --stats ~/notes
 | ORG014 | `# noqa` comments must name known rules, and silence a violation of each  |    ✓    |
 | ORG015 | Blocks and drawers must be closed                                         |         |
 | ORG016 | Planning must be on the line right after its heading                      |         |
+| ORG017 | Property drawers must follow a heading or start the file                  |         |
 
 ### ORG003 and property values
 

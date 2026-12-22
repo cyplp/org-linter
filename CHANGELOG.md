@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
   cuts, and the end lines that close nothing.
 - ORG016 reports the `SCHEDULED:`, `DEADLINE:` and `CLOSED:` lines that Org ignores
   because they do not follow a heading.
+- ORG017 reports the `:PROPERTIES:` drawers that Org ignores, because of their place
+  or of a line that is not a property.
 
 ## [0.2.0] - 2026-12-22
 

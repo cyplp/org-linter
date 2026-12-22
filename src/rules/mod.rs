@@ -114,6 +114,7 @@ mod line_length;
 mod multiple_blank_lines;
 mod noqa_usage;
 mod planning_position;
+mod property_drawer_position;
 mod single_top_heading;
 mod subtree_parent;
 mod table_format;
@@ -131,6 +132,7 @@ pub use line_length::LineLength;
 pub use multiple_blank_lines::MultipleBlankLines;
 pub use noqa_usage::{NoqaUsage, NOQA_USAGE_ID};
 pub use planning_position::PlanningPosition;
+pub use property_drawer_position::PropertyDrawerPosition;
 pub use single_top_heading::SingleTopHeading;
 pub use subtree_parent::SubtreeParent;
 pub use table_format::TableFormat;
@@ -199,6 +201,7 @@ fn text_rules(settings: &RuleSettings, resolver: Arc<dyn TitleResolver>) -> Vec<
         Box::new(BareUrl::new(resolver)),
         Box::new(UnclosedStructure),
         Box::new(PlanningPosition),
+        Box::new(PropertyDrawerPosition),
     ]
 }
 

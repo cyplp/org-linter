@@ -180,22 +180,33 @@ fn classify_simple_line(line: &str) -> LineKind {
 /// assert_eq!(file_property_drawer(&document.line_kinds()), Some(1..4));
 /// ```
 pub fn file_property_drawer(kinds: &[LineKind]) -> Option<Range<usize>> {
+    let drawer_idx = file_property_drawer_place(kinds)?;
+    if kinds.get(drawer_idx) != Some(&LineKind::PropertyDrawerStart) {
+        return None;
+    }
+
+    first_foreign_line(kinds, drawer_idx)
+        .is_none()
+        .then(|| drawer_idx..drawer_idx + drawer_line_count(&kinds[drawer_idx..]))
+}
+
+/// Where the drawer holding the properties of the file must start. `None` in
+/// a blank file.
+pub(crate) fn file_property_drawer_place(kinds: &[LineKind]) -> Option<usize> {
     let first_element_idx = kinds.iter().position(|kind| *kind != LineKind::Blank)?;
     let comment_line_count = kinds[first_element_idx..]
         .iter()
         .take_while(|kind| kind.is_comment())
         .count();
-    let drawer_idx = first_element_idx + comment_line_count;
-    if kinds.get(drawer_idx) != Some(&LineKind::PropertyDrawerStart) {
-        return None;
-    }
+    Some(first_element_idx + comment_line_count)
+}
 
-    let drawer_lines = drawer_idx..drawer_idx + drawer_line_count(&kinds[drawer_idx..]);
-    let holds_only_properties = kinds[drawer_lines.clone()]
-        .iter()
-        .skip(1)
-        .all(|kind| matches!(kind, LineKind::Property | LineKind::DrawerEnd));
-    holds_only_properties.then_some(drawer_lines)
+/// First line of the property drawer starting at `drawer_idx` that is not a
+/// property. Org then reads the whole drawer as a plain one.
+pub(crate) fn first_foreign_line(kinds: &[LineKind], drawer_idx: usize) -> Option<usize> {
+    let line_count = drawer_line_count(&kinds[drawer_idx..]);
+    (drawer_idx + 1..drawer_idx + line_count)
+        .find(|&line_idx| !matches!(kinds[line_idx], LineKind::Property | LineKind::DrawerEnd))
 }
 
 /// Index of the first line of the element each line belongs to.

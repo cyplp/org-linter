@@ -31,6 +31,8 @@ pub enum FixStage {
     Whitespace,
     /// Lays out what is left, such as table columns or the final newline.
     Layout,
+    /// Removes the `# noqa` comments that the other fixes made useless.
+    Directives,
 }
 
 /// Rules that can automatically repair violations.
@@ -96,6 +98,7 @@ mod heading_blank_lines;
 mod heading_increment;
 mod line_length;
 mod multiple_blank_lines;
+mod noqa_usage;
 mod single_top_heading;
 mod subtree_parent;
 mod table_format;
@@ -110,6 +113,7 @@ pub use heading_blank_lines::HeadingBlankLines;
 pub use heading_increment::HeadingIncrement;
 pub use line_length::LineLength;
 pub use multiple_blank_lines::MultipleBlankLines;
+pub use noqa_usage::{NoqaUsage, NOQA_USAGE_ID};
 pub use single_top_heading::SingleTopHeading;
 pub use subtree_parent::SubtreeParent;
 pub use table_format::TableFormat;
@@ -146,6 +150,13 @@ impl Default for RuleSettings {
 /// `resolver` gives ORG013 the titles of the pages it links: whether they
 /// come from the network is the choice of the caller.
 pub fn all_rules(settings: &RuleSettings, resolver: Arc<dyn TitleResolver>) -> Vec<Box<dyn Rule>> {
+    let mut rules = text_rules(settings, Arc::clone(&resolver));
+    rules.push(Box::new(NoqaUsage::new(text_rules(settings, resolver))));
+    rules
+}
+
+/// The rules about the text itself, whose violations `# noqa` may silence.
+fn text_rules(settings: &RuleSettings, resolver: Arc<dyn TitleResolver>) -> Vec<Box<dyn Rule>> {
     vec![
         Box::new(HeadingIncrement),
         Box::new(TrailingSpaces),
@@ -189,7 +200,7 @@ mod tests {
 
     /// Documents mixing every fixable problem, including the cases that
     /// broke fixes before: accents, wide characters, indentation, blocks.
-    const MESSY_DOCUMENTS: [&str; 6] = [
+    const MESSY_DOCUMENTS: [&str; 7] = [
         "* H  \n\n\n\ntext\twith tab \nSee https://a.org. and =https://b.org=\n\n\n",
         "* Café\n\n- item\n  | é | ab |\n  |-+-|\n  | x | 日本 |\n\n|a|b|\n| ccc |\n",
         "* H\n\n#+BEGIN_SRC makefile\nall:\n\techo  \n\n\n#+END_SRC\n\t\nend",
@@ -197,6 +208,8 @@ mod tests {
         "* H\nSCHEDULED: <2026-12-20 Sun>  \n:LOGBOOK:\n- note\t\n:END:\n\n<https://c.org> https://d.org/x?q=1,\n",
         // An aligned table that the link replacing its URL widens.
         "* H\n\n| a | https://x.org |\n| b | c             |\n",
+        // Useless directives, one of them between two blank lines.
+        "* H\n\n# noqa-next-line: ORG005\n\ntext # noqa: ORG002, ORG003\n",
     ];
 
     /// Documents that every rule accepts, as Emacs leaves them: aligned
@@ -352,7 +365,7 @@ mod tests {
             .collect();
         assert_eq!(
             fix_order,
-            vec!["ORG003", "ORG013", "ORG002", "ORG004", "ORG009", "ORG012"]
+            vec!["ORG003", "ORG013", "ORG002", "ORG004", "ORG009", "ORG012", "ORG014"]
         );
     }
 
@@ -386,7 +399,7 @@ mod tests {
             .collect();
         assert_eq!(
             fixable_ids,
-            vec!["ORG002", "ORG003", "ORG004", "ORG009", "ORG012", "ORG013"]
+            vec!["ORG002", "ORG003", "ORG004", "ORG009", "ORG012", "ORG013", "ORG014"]
         );
     }
 }

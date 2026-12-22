@@ -10,7 +10,9 @@ use crate::{
     line_kind::element_starts,
     noqa::{is_next_line_directive, NoqaMap, FILE_DIRECTIVE, NEXT_LINE_DIRECTIVE},
     plain_list::{indent_width, item_content_indent, previous_items},
-    rules::{all_rules, fix_all, OfflineTitleResolver, Rule, RuleSettings, TitleResolver},
+    rules::{
+        all_rules, fix_all, OfflineTitleResolver, Rule, RuleSettings, TitleResolver, NOQA_USAGE_ID,
+    },
     violation::Violation,
 };
 
@@ -168,7 +170,9 @@ pub fn fix_file(path: &Path, options: &LintOptions) -> Result<usize, FileError> 
 /// directive at the top of the file. Returns the number of lines modified.
 pub fn add_noqa_to_file(path: &Path, options: &LintOptions) -> Result<usize, FileError> {
     let mut doc = Document::from_path(path).map_err(FileError::Read)?;
-    let violations = active_violations(&doc, options);
+    let mut violations = active_violations(&doc, options);
+    // A useless `# noqa` is to be removed, not silenced by another one.
+    violations.retain(|violation| violation.rule != NOQA_USAGE_ID);
     if violations.is_empty() {
         return Ok(0);
     }
@@ -602,12 +606,22 @@ mod tests {
 
     #[test]
     fn add_noqa_merges_into_existing_directive() {
-        let content = "* H\n\n# noqa-next-line: ORG005\ntext\twith tab\n";
+        let long_line = format!("a\t{}", long_text());
+        let content = format!("* H\n\n# noqa-next-line: ORG005\n{long_line}\n");
 
-        let result = add_noqa_then_check(content, &["ORG003"]);
+        let result = add_noqa_then_check(&content, &["ORG003"]);
 
-        let expected_content = "* H\n\n# noqa-next-line: ORG003, ORG005\ntext\twith tab\n";
-        assert_eq!(result, (1, expected_content.to_string(), vec![]));
+        let expected_content = format!("* H\n\n# noqa-next-line: ORG003, ORG005\n{long_line}\n");
+        assert_eq!(result, (1, expected_content, vec![]));
+    }
+
+    #[test]
+    fn add_noqa_does_not_silence_useless_directives() {
+        let content = "* H\n\n# noqa-next-line: ORG05\ntext\n";
+
+        let (noqa_count, new_content, _) = add_noqa_then_check(content, &[]);
+
+        assert_eq!((noqa_count, new_content), (0, content.to_string()));
     }
 
     #[test]

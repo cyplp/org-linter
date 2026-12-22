@@ -186,6 +186,7 @@ org-linter --stats ~/notes
 | ORG011 | Every heading below level 1 must have a parent heading                    |         |
 | ORG012 | Table columns must have uniform width with at least one space of padding  |    ✓    |
 | ORG013 | HTTP/HTTPS URLs must be wrapped in Org link markup                        |    ✓    |
+| ORG014 | `# noqa` comments must name known rules, and silence a violation of each  |    ✓    |
 
 ### ORG003 and property values
 
@@ -276,8 +277,14 @@ A file-level `# noqa` also silences violations that are not tied to a line
 A `# noqa: ...` comment at the end of a line disables rules for that line
 only. Org treats it as text, so prefer `# noqa-next-line`.
 
+ORG014 reports the rules that a `# noqa` names for nothing: those that do not
+exist, most likely typos, and those with no violation there to silence, for
+instance once the problem is fixed. `--fix` removes the latter, and leaves the
+unknown ones to you. Source blocks are not checked: their `# noqa: E501` may be
+meant for another linter.
+
 `--add-noqa` inserts these comments for you, for the violations that
-`--check` reports, which is handy to adopt the linter on an existing code
+`--check` reports (except those of ORG014), which is handy to adopt the linter on an existing code
 base and fix violations progressively. It uses `# noqa-next-line`, indented
 like the line it applies to, or like the text of the previous item when that
 line continues a list: Org would otherwise end the list at the comment. For a

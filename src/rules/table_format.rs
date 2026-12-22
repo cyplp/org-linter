@@ -1,9 +1,6 @@
 use super::{FixStage, Fixable, Rule};
 use crate::{
-    document::Document,
-    inline_markup::{hidden_link_ranges, verbatim_markup_end},
-    line_kind::LineKind,
-    noqa::NoqaMap,
+    document::Document, inline_markup::HiddenMarkup, line_kind::LineKind, noqa::NoqaMap,
     violation::Violation,
 };
 use std::ops::Range;
@@ -177,42 +174,6 @@ impl Cell<'_> {
     }
 }
 
-/// What Emacs hides in a row when links show their description only.
-struct HiddenMarkup {
-    link_ranges: Vec<Range<usize>>,
-    /// `=verbatim=` and `~code~`, where the markup of a link stays visible.
-    verbatim_ranges: Vec<Range<usize>>,
-}
-
-impl HiddenMarkup {
-    fn of_row(row: &str) -> Self {
-        let link_ranges = hidden_link_ranges(row);
-        // Most rows have no link, hence nothing hidden to reveal.
-        let verbatim_ranges = if link_ranges.is_empty() {
-            vec![]
-        } else {
-            row.char_indices()
-                .filter_map(|(start, _)| Some(start..verbatim_markup_end(row, start)?))
-                // Unlike a link, verbatim text cannot span cells.
-                .filter(|range| !row[range.clone()].contains('|'))
-                .collect()
-        };
-
-        Self {
-            link_ranges,
-            verbatim_ranges,
-        }
-    }
-
-    fn is_hidden(&self, idx: usize) -> bool {
-        self.link_ranges.iter().any(|range| range.contains(&idx))
-            && !self
-                .verbatim_ranges
-                .iter()
-                .any(|range| range.contains(&idx))
-    }
-}
-
 /// How the text of a table is measured.
 #[derive(Debug, Clone, Copy)]
 struct CellParser {
@@ -226,7 +187,7 @@ impl CellParser {
         let inner = without_prefix.strip_suffix('|').unwrap_or(without_prefix);
         let hidden = self
             .has_descriptive_links
-            .then(|| HiddenMarkup::of_row(row));
+            .then(|| HiddenMarkup::of_line(row));
 
         let mut cell_start = row.len() - without_prefix.len();
         let mut cells = Vec::new();

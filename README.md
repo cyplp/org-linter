@@ -195,6 +195,13 @@ would change the data. They are still reported. When they are intended,
 silence them with a `# noqa-next-line: ORG003` above the heading, or above
 the `#+PROPERTY` line.
 
+### ORG005 and links
+
+ORG005 measures a line as Emacs displays it: a link counts for its
+description, or for its path if it has none. It also accepts a line whose
+only excess is a single word, typically a long URL: with no space past the
+limit, there is nowhere to break it.
+
 ### ORG012 and Emacs
 
 ORG012 accepts tables aligned by Emacs (`C-c C-c`), whatever side their

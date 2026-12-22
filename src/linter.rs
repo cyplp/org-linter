@@ -327,6 +327,11 @@ mod tests {
     use std::fs;
     use tempfile::TempDir;
 
+    /// Text over the default limit of ORG005.
+    fn long_text() -> String {
+        "word ".repeat(26) + "end"
+    }
+
     fn options_selecting(selected: &[&str]) -> LintOptions {
         LintOptions {
             selected: selected.iter().map(|rule_id| rule_id.to_string()).collect(),
@@ -393,7 +398,7 @@ mod tests {
     fn settings_reach_the_rules() {
         let dir = TempDir::new().unwrap();
         let file_path = dir.path().join("notes.org");
-        fs::write(&file_path, "* H\n\n12345678901\n").unwrap();
+        fs::write(&file_path, "* H\n\n1234567890 2\n").unwrap();
         let options = LintOptions {
             settings: RuleSettings {
                 max_line_length: 10,
@@ -409,7 +414,7 @@ mod tests {
             vec![Violation::new(
                 "ORG005",
                 3,
-                "Line is 11 characters (max 10)"
+                "Line is 12 characters (max 10)"
             )]
         );
     }
@@ -455,7 +460,7 @@ mod tests {
 
     #[test]
     fn add_noqa_keeps_list_item_indentation() {
-        let long_text = "x".repeat(130);
+        let long_text = long_text();
         let content = format!("* H\n\n- item\n  {long_text}\n");
 
         let result = add_noqa_then_check(&content, &["ORG005"]);
@@ -467,7 +472,7 @@ mod tests {
 
     #[test]
     fn add_noqa_keeps_lists_whole() {
-        let long_text = "x".repeat(130);
+        let long_text = long_text();
         let content =
             format!("* H\n\n1. {long_text}\n   - a\n\n   - {long_text}\n2. {long_text}\n");
 
@@ -501,7 +506,7 @@ mod tests {
 
     #[test]
     fn add_noqa_puts_directive_above_source_block() {
-        let long_code = "y".repeat(130);
+        let long_code = long_text();
         let content = format!("* H\n\n#+BEGIN_SRC sh\n{long_code}\n#+END_SRC\n");
 
         let result = add_noqa_then_check(&content, &["ORG005"]);
@@ -524,7 +529,7 @@ mod tests {
 
     #[test]
     fn add_noqa_keeps_property_drawer_intact() {
-        let long_value = "x".repeat(130);
+        let long_value = long_text();
         let content = format!("* H\n:PROPERTIES:\n:NOTE: {long_value}\n:END:  \n\ntext\n");
 
         let result = add_noqa_then_check(&content, &["ORG002", "ORG005"]);
@@ -537,7 +542,7 @@ mod tests {
 
     #[test]
     fn add_noqa_keeps_file_property_drawer_intact() {
-        let long_value = "x".repeat(130);
+        let long_value = long_text();
         let content =
             format!(":PROPERTIES:\n:ID:       abc\n:NOTE: {long_value}\n:END:\n#+title: Zettel\n");
 
@@ -577,7 +582,7 @@ mod tests {
 
     #[test]
     fn add_noqa_skips_violations_already_silenced() {
-        let long_text = "x".repeat(130);
+        let long_text = long_text();
         let contents = [
             "# noqa: ORG006\n* H\ntext\n".to_string(),
             format!("* H\n\n{long_text} # noqa: ORG005\n"),

@@ -200,13 +200,13 @@ fn config_file_sets_rule_parameters() {
         "[ORG005]\nmax_line_length = 10\n",
     )
     .unwrap();
-    fs::write(dir.path().join("notes.org"), "* H\n\n12345678901\n").unwrap();
+    fs::write(dir.path().join("notes.org"), "* H\n\n1234567890 2\n").unwrap();
 
     let output = run_linter_in(dir.path(), &["--select", "ORG005", "notes.org"]);
 
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
-        "notes.org:3: [ORG005] Line is 11 characters (max 10)\n"
+        "notes.org:3: [ORG005] Line is 12 characters (max 10)\n"
     );
 }
 

@@ -50,7 +50,7 @@ fn is_markup_closing(line: &str, pos: usize) -> bool {
 }
 
 /// End of the `=verbatim=` or `~code~` starting at `pos`, if any starts there.
-pub fn verbatim_markup_end(line: &str, pos: usize) -> Option<usize> {
+fn verbatim_markup_end(line: &str, pos: usize) -> Option<usize> {
     let marker = line[pos..].chars().next()?;
     if !VERBATIM_MARKERS.contains(&marker) || !is_markup_opening(line, pos) {
         return None;
@@ -224,9 +224,56 @@ fn dollar_math_length(line: &str, pos: usize) -> Option<usize> {
     can_close.then_some(content_length + 2)
 }
 
+/// What Emacs hides in a line when links show their description only
+/// (`org-link-descriptive`, on by default).
+pub struct HiddenMarkup {
+    link_ranges: Vec<Range<usize>>,
+    /// `=verbatim=` and `~code~`, where the markup of a link stays visible.
+    verbatim_ranges: Vec<Range<usize>>,
+}
+
+impl HiddenMarkup {
+    pub fn of_line(line: &str) -> Self {
+        let link_ranges = hidden_link_ranges(line);
+        // Most lines have no link, hence nothing hidden to reveal.
+        let verbatim_ranges = if link_ranges.is_empty() {
+            vec![]
+        } else {
+            let is_table_row = line.trim_start().starts_with('|');
+            line.char_indices()
+                .filter_map(|(start, _)| Some(start..verbatim_markup_end(line, start)?))
+                // Unlike a link, verbatim text cannot span cells.
+                .filter(|range| !is_table_row || !line[range.clone()].contains('|'))
+                .collect()
+        };
+
+        Self {
+            link_ranges,
+            verbatim_ranges,
+        }
+    }
+
+    pub fn is_hidden(&self, idx: usize) -> bool {
+        self.link_ranges.iter().any(|range| range.contains(&idx))
+            && !self
+                .verbatim_ranges
+                .iter()
+                .any(|range| range.contains(&idx))
+    }
+}
+
+/// The line as Emacs displays it, links showing their description only.
+pub fn displayed_text(line: &str) -> String {
+    let hidden = HiddenMarkup::of_line(line);
+    line.char_indices()
+        .filter(|(idx, _)| !hidden.is_hidden(*idx))
+        .map(|(_, ch)| ch)
+        .collect()
+}
+
 /// Parts of a line that Emacs hides, links showing their description only
 /// (`org-link-descriptive`).
-pub fn hidden_link_ranges(line: &str) -> Vec<Range<usize>> {
+fn hidden_link_ranges(line: &str) -> Vec<Range<usize>> {
     let mut hidden = Vec::new();
     let mut pos = 0;
 
@@ -296,15 +343,6 @@ fn link_path_length(text: &str) -> Option<usize> {
 mod tests {
     use super::*;
 
-    /// The line as Emacs displays it.
-    fn displayed(line: &str) -> String {
-        let hidden = hidden_link_ranges(line);
-        line.char_indices()
-            .filter(|(idx, _)| !hidden.iter().any(|range| range.contains(idx)))
-            .map(|(_, ch)| ch)
-            .collect()
-    }
-
     #[test]
     fn raw_markup_is_delimited_like_org_does() {
         // Checked against Emacs: `org-element-context`.
@@ -369,9 +407,12 @@ mod tests {
             ("[[[a][b]]]", "[b]"),
             ("[[a\\]b][c]]", "c"),
             ("[[a\\\\][b]]", "b"),
+            ("=[[a][b]]= [[c][d]]", "=[[a][b]]= d"),
+            ("=a | [[b][c]]=", "=a | [[b][c]]="),
+            ("| =a | [[b][c]]= |", "| =a | c= |"),
         ];
 
-        let results = cases.map(|(line, _)| displayed(line));
+        let results = cases.map(|(line, _)| displayed_text(line));
 
         assert_eq!(results, cases.map(|(_, expected)| expected.to_string()));
     }
@@ -389,6 +430,6 @@ mod tests {
             "<https://x.org>",
         ];
 
-        assert_eq!(lines.map(displayed), lines.map(str::to_string));
+        assert_eq!(lines.map(displayed_text), lines.map(str::to_string));
     }
 }

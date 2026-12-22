@@ -4,7 +4,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/). Before
 1.0.0, a minor version may break compatibility.
 
-## 0.2.0 - Unreleased
+## [0.2.0] - 2026-12-22
 
 If you ran `--fix` with 0.1.0, look for links that start with `[[https:` or
 `[[http:` without the two slashes, and put them back: ORG013 removed them.
@@ -77,4 +77,5 @@ These changes may break scripts, or a CI job that used to pass:
 
 First release.
 
+[0.2.0]: https://crates.io/crates/org-linter/0.2.0
 [0.1.0]: https://crates.io/crates/org-linter/0.1.0

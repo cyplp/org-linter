@@ -771,6 +771,77 @@ fn linked_files_are_looked_for_from_the_document() {
     );
 }
 
+/// A note whose file has an ID, with a line of text.
+fn note(id: &str, text: &str) -> String {
+    format!(":PROPERTIES:\n:ID: {id}\n:END:\n\n{text}\n")
+}
+
+#[test]
+fn ids_are_compared_across_files() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("a.org"), note("1", "a")).unwrap();
+    fs::write(dir.path().join("b.org"), note("1", "b")).unwrap();
+
+    let together = run_linter_in(dir.path(), &["--select", "ORG020", "a.org", "b.org"]);
+    let alone = run_linter_in(dir.path(), &["--select", "ORG020", "b.org"]);
+
+    assert_eq!(
+        [stdout_of(&together), stdout_of(&alone)],
+        [
+            "b.org:2: [ORG020] Duplicate ID: 1 (first in a.org, line 2)\n",
+            ""
+        ]
+    );
+}
+
+#[test]
+fn fixing_a_file_alone_keeps_the_noqa_that_others_explain() {
+    let dir = TempDir::new().unwrap();
+    let content = "# noqa-next-line: ORG020\n".to_string() + &note("1", "b");
+    fs::write(dir.path().join("a.org"), note("1", "a")).unwrap();
+    fs::write(dir.path().join("b.org"), &content).unwrap();
+
+    let together = run_linter_in(dir.path(), &["--select", "ORG014,ORG020", "."]);
+    run_linter_in(dir.path(), &["--fix", "b.org"]);
+
+    assert_eq!(
+        (
+            stdout_of(&together),
+            fs::read_to_string(dir.path().join("b.org")).unwrap()
+        ),
+        (String::new(), content)
+    );
+}
+
+#[test]
+fn id_links_are_checked_when_a_directory_is_linted() {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir(dir.path().join("archive")).unwrap();
+    fs::write(
+        dir.path().join(".org-linter.toml"),
+        "enable = [\"ORG031\"]\nignore = [\"ORG008\", \"ORG010\"]\nexclude = [\"archive\"]\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("archive/old.org"), note("2", "old")).unwrap();
+    fs::write(
+        dir.path().join("a.org"),
+        note("1", "[[id:1]] [[id:2]] [[id:3]]"),
+    )
+    .unwrap();
+
+    let directory = run_linter_in(dir.path(), &["."]);
+    let file_alone = run_linter_in(dir.path(), &["a.org"]);
+
+    let expected = format!(
+        "{}:5: [ORG031] Link to an unknown ID: 3\n",
+        native_path("./a.org")
+    );
+    assert_eq!(
+        [stdout_of(&directory), stdout_of(&file_alone)],
+        [expected, String::new()]
+    );
+}
+
 #[test]
 fn list_rules_shows_every_rule() {
     let output = run_linter(&["--list-rules"]);
@@ -780,7 +851,7 @@ fn list_rules_shows_every_rule() {
         .skip(2)
         .map(|line| line.split_whitespace().next().unwrap().to_string())
         .collect();
-    let expected: Vec<String> = (1..=30).map(|number| format!("ORG{number:03}")).collect();
+    let expected: Vec<String> = (1..=31).map(|number| format!("ORG{number:03}")).collect();
     assert_eq!(rule_ids, expected);
 }
 

@@ -201,7 +201,7 @@ org-linter --stats ~/notes
 | ORG017 | Property drawers must follow a heading or start the file                  |         |
 | ORG018 | Timestamps must hold an existing date and time, and the right day name    |    ✓    |
 | ORG019 | Markdown links, bold and code blocks must be written in Org syntax        |    ✓    |
-| ORG020 | Each `ID` and `CUSTOM_ID` must be set only once in a file                 |         |
+| ORG020 | Each `ID` must be set only once, and each `CUSTOM_ID` once per file       |         |
 | ORG021 | Links to a heading or a `CUSTOM_ID` of the file must lead to one          |         |
 | ORG022 | Links to files must lead to an existing one                               |         |
 | ORG023 | Each footnote must have a definition and a reference                      |         |
@@ -212,6 +212,7 @@ org-linter --stats ~/notes
 | ORG028 | Keywords must all be in the same case (disabled by default)               |    ✓    |
 | ORG029 | Items of a list must all have the same bullet (disabled by default)       |    ✓    |
 | ORG030 | Headings must not end with punctuation (disabled by default)              |         |
+| ORG031 | Links to an `ID` must lead to a note (disabled by default)                |         |
 
 ### ORG003 and the tabs it keeps
 
@@ -331,6 +332,19 @@ Org writes `#+RESULTS:` in uppercase above the results of a source block, unless
 the line already exists. With `keyword_case = "lower"`, set
 `org-babel-results-keyword` to `"results"` in Emacs.
 
+### ORG020, ORG031 and other files
+
+ORG020 looks for an `ID` in all the files of the run, and reports it in each file
+but the first. A file linted alone is only compared with itself.
+
+ORG031 reports the `[[id:...]]` links that lead to no note. Enable it if you lint
+the directory that holds all your notes: a link to a note outside of it would be
+reported. It accepts links to the notes that `exclude` skips, and checks nothing
+when only files are given, as by a pre-commit hook.
+
+ORG014 never calls a `# noqa` of these two rules unused: it may be there for a run
+on more files.
+
 ### org-roam notes
 
 ORG008 accepts the property drawer that org-roam puts at the top of each
@@ -432,9 +446,12 @@ cp /tmp/agenda.org agenda.fixed
 - `src/line_kind.rs`: tells what each line is: heading, table row, code inside a
   block...
 - `src/heading.rs`: reads the title of a heading, without its TODO keyword, tags...
+- `src/identifiers.rs`: finds the `ID` and `CUSTOM_ID` of a document.
 - `src/inline_markup.rs`: finds links, code, LaTeX... inside a line.
 - `src/markdown.rs`: finds Markdown syntax, and converts it to Org.
 - `src/noqa.rs`: parses `# noqa` comments.
+- `src/note_index.rs`: knows the `ID` of every file of the run. Rules get it
+  through the `IdentifierIndex` trait.
 - `src/plain_list.rs`: finds the items of each plain list.
 - `src/statistics.rs`: counts the tasks and checkboxes behind each statistics
   cookie.

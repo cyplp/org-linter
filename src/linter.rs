@@ -10,10 +10,11 @@ use crate::{
     file_writer::replace_content,
     line_kind::element_starts,
     noqa::{is_next_line_directive, NoqaMap, FILE_DIRECTIVE, NEXT_LINE_DIRECTIVE},
+    note_index::NoteIndex,
     plain_list::{indent_width, item_content_indent, previous_items},
     rules::{
-        all_rules, fix_all, fixable_bare_urls, FileLocator, OfflineTitleResolver, Rule, RulePorts,
-        RuleSettings, TitleResolver, UnknownFiles, BARE_URL_ID, NOQA_USAGE_ID,
+        all_rules, fix_all, fixable_bare_urls, OfflineTitleResolver, Rule, RulePorts, RuleSettings,
+        TitleResolver, BARE_URL_ID, NOQA_USAGE_ID,
     },
     violation::Violation,
 };
@@ -31,6 +32,9 @@ pub struct LintOptions {
     pub settings: RuleSettings,
     /// Where ORG013 gets the page titles, shared by every file of the run.
     pub title_resolver: Arc<dyn TitleResolver>,
+    /// IDs of the files of the run, for the rules that compare files. Empty,
+    /// each file is checked alone.
+    pub note_index: Arc<NoteIndex>,
 }
 
 impl Default for LintOptions {
@@ -42,6 +46,7 @@ impl Default for LintOptions {
             ignored: vec![],
             settings: RuleSettings::default(),
             title_resolver: Arc::new(OfflineTitleResolver),
+            note_index: Arc::new(NoteIndex::default()),
         }
     }
 }
@@ -49,15 +54,14 @@ impl Default for LintOptions {
 impl LintOptions {
     /// Every rule, whatever the file: enough to know their IDs.
     fn all_rules(&self) -> Vec<Box<dyn Rule>> {
-        self.all_rules_with(Arc::new(UnknownFiles))
+        all_rules(&self.settings, RulePorts::default())
     }
 
-    fn all_rules_with(&self, file_locator: Arc<dyn FileLocator>) -> Vec<Box<dyn Rule>> {
-        let ports = RulePorts {
-            title_resolver: Arc::clone(&self.title_resolver),
-            file_locator,
-        };
-        all_rules(&self.settings, ports)
+    /// Whether the rule of this ID runs.
+    pub fn has_enabled_rule(&self, rule_id: &str) -> bool {
+        self.all_rules()
+            .iter()
+            .any(|rule| rule.id() == rule_id && self.is_rule_enabled(rule.as_ref()))
     }
 
     fn is_rule_enabled(&self, rule: &dyn Rule) -> bool {
@@ -103,7 +107,12 @@ impl LintOptions {
 
     /// The rules to run on the file at `path`.
     fn enabled_rules(&self, path: &Path) -> Vec<Box<dyn Rule>> {
-        self.all_rules_with(Arc::new(DiskFileLocator::for_document(path)))
+        let ports = RulePorts {
+            title_resolver: Arc::clone(&self.title_resolver),
+            file_locator: Arc::new(DiskFileLocator::for_document(path)),
+            identifier_index: Arc::new(self.note_index.for_document(path)),
+        };
+        all_rules(&self.settings, ports)
             .into_iter()
             .filter(|rule| self.is_rule_enabled(rule.as_ref()))
             .collect()
@@ -175,11 +184,7 @@ pub fn check_file(path: &Path, options: &LintOptions) -> Result<LintResult, File
 ///
 /// A file that cannot be read is skipped: fixing it reports the error.
 pub fn prefetch_titles(paths: &[PathBuf], options: &LintOptions) {
-    let needs_titles = options
-        .all_rules()
-        .iter()
-        .any(|rule| rule.id() == BARE_URL_ID && options.is_rule_enabled(rule.as_ref()));
-    if !needs_titles {
+    if !options.has_enabled_rule(BARE_URL_ID) {
         return;
     }
 

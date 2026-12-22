@@ -16,6 +16,14 @@ pub trait Rule: Send + Sync {
         true
     }
 
+    /// Whether the violations depend on which other files are read.
+    ///
+    /// Finding none then proves nothing: a `# noqa` may be there for a run on
+    /// more files.
+    fn depends_on_other_files(&self) -> bool {
+        false
+    }
+
     /// The fixing capability of the rule, if it has one.
     ///
     /// Lets a single registry hold every rule: callers ask each rule whether
@@ -125,6 +133,7 @@ mod has_heading;
 mod heading_blank_lines;
 mod heading_increment;
 mod heading_punctuation;
+mod identifier_links;
 mod internal_links;
 mod keyword_case;
 mod line_length;
@@ -145,7 +154,7 @@ mod trailing_spaces;
 mod unclosed_structure;
 
 pub use bare_url::{fixable_bare_urls, BareUrl, OfflineTitleResolver, TitleResolver, BARE_URL_ID};
-pub use duplicate_identifiers::DuplicateIdentifiers;
+pub use duplicate_identifiers::{DuplicateIdentifiers, DUPLICATE_IDENTIFIERS_ID};
 pub use empty_headings::EmptyHeadings;
 pub use file_ends_newline::FileEndsNewline;
 pub use file_links::{FileLinks, FileLocator, UnknownFiles};
@@ -156,6 +165,9 @@ pub use has_heading::HasHeading;
 pub use heading_blank_lines::HeadingBlankLines;
 pub use heading_increment::HeadingIncrement;
 pub use heading_punctuation::HeadingPunctuation;
+pub use identifier_links::{
+    IdentifierIndex, IdentifierLinks, IdentifierLocation, UnknownIdentifiers, IDENTIFIER_LINKS_ID,
+};
 pub use internal_links::InternalLinks;
 pub use keyword_case::{KeywordCase, KeywordCaseRule};
 pub use line_length::LineLength;
@@ -212,6 +224,8 @@ pub struct RulePorts {
     pub title_resolver: Arc<dyn TitleResolver>,
     /// Files that the links checked by ORG022 lead to.
     pub file_locator: Arc<dyn FileLocator>,
+    /// IDs of the other files (ORG020 and ORG031).
+    pub identifier_index: Arc<dyn IdentifierIndex>,
 }
 
 impl Default for RulePorts {
@@ -219,6 +233,7 @@ impl Default for RulePorts {
         Self {
             title_resolver: Arc::new(OfflineTitleResolver),
             file_locator: Arc::new(UnknownFiles),
+            identifier_index: Arc::new(UnknownIdentifiers),
         }
     }
 }
@@ -261,7 +276,9 @@ fn text_rules(settings: &RuleSettings, ports: RulePorts) -> Vec<Box<dyn Rule>> {
         Box::new(PropertyDrawerPosition),
         Box::new(TimestampValidity),
         Box::new(MarkdownSyntax),
-        Box::new(DuplicateIdentifiers),
+        Box::new(DuplicateIdentifiers::new(Arc::clone(
+            &ports.identifier_index,
+        ))),
         Box::new(InternalLinks),
         Box::new(FileLinks::new(ports.file_locator)),
         Box::new(Footnotes),
@@ -274,6 +291,7 @@ fn text_rules(settings: &RuleSettings, ports: RulePorts) -> Vec<Box<dyn Rule>> {
         }),
         Box::new(ListBullets),
         Box::new(HeadingPunctuation),
+        Box::new(IdentifierLinks::new(ports.identifier_index)),
     ]
 }
 

@@ -56,7 +56,7 @@ pub fn collect_org_files(
 }
 
 /// The same for every path leading to a file: `a.org`, `./a.org`, a link.
-fn file_identity(path: &Path) -> PathBuf {
+pub(crate) fn file_identity(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 

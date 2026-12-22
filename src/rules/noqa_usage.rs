@@ -28,6 +28,8 @@ enum IdProblem {
 /// Violations of the audited rules, silenced or not.
 struct Audit {
     known_ids: HashSet<String>,
+    /// Rules that may find more when they know more files.
+    undecided_ids: HashSet<String>,
     violations: Vec<Violation>,
 }
 
@@ -42,10 +44,11 @@ impl Audit {
             return Some(IdProblem::Unknown);
         }
 
-        let is_used = self
-            .violations
-            .iter()
-            .any(|violation| violation.rule == rule_id && directive.covers(violation.line));
+        let is_used = self.undecided_ids.contains(rule_id)
+            || self
+                .violations
+                .iter()
+                .any(|violation| violation.rule == rule_id && directive.covers(violation.line));
         (!is_used).then_some(IdProblem::Unused)
     }
 }
@@ -60,6 +63,12 @@ impl NoqaUsage {
             known_ids: self
                 .audited_rules
                 .iter()
+                .map(|rule| rule.id().to_string())
+                .collect(),
+            undecided_ids: self
+                .audited_rules
+                .iter()
+                .filter(|rule| rule.depends_on_other_files())
                 .map(|rule| rule.id().to_string())
                 .collect(),
             violations: self
@@ -168,7 +177,10 @@ impl Fixable for NoqaUsage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rules::{HardTabs, HasHeading, TrailingSpaces};
+    use crate::rules::{
+        DuplicateIdentifiers, HardTabs, HasHeading, TrailingSpaces, UnknownIdentifiers,
+    };
+    use std::sync::Arc;
 
     fn rule() -> NoqaUsage {
         NoqaUsage::new(vec![
@@ -244,6 +256,16 @@ mod tests {
 
         let expected = "* H\n# noqa-next-line: ORG003, ORG03\na\tb\ntext\n";
         assert_eq!(fixed(content), (3, expected.to_string()));
+    }
+
+    #[test]
+    fn directives_that_other_files_may_explain_are_kept() {
+        let content = "* H\n# noqa-next-line: ORG020\n* I\n:PROPERTIES:\n:ID: 1\n:END:\n";
+        let rule = NoqaUsage::new(vec![Box::new(DuplicateIdentifiers::new(Arc::new(
+            UnknownIdentifiers,
+        )))]);
+
+        assert_eq!(rule.check(&Document::from_content(content)), vec![]);
     }
 
     #[test]

@@ -11,8 +11,12 @@ use org_linter::{
     config::{discover, Config, ConfigError},
     exclusion::ExcludedPaths,
     linter::{add_noqa_to_file, check_file, fix_file, prefetch_titles, FileError, LintOptions},
+    note_index::NoteIndex,
     output::QuietWhenClosed,
-    rules::{all_rules, OfflineTitleResolver, Rule, RulePorts, RuleSettings, TitleResolver},
+    rules::{
+        all_rules, OfflineTitleResolver, Rule, RulePorts, RuleSettings, TitleResolver,
+        DUPLICATE_IDENTIFIERS_ID, IDENTIFIER_LINKS_ID,
+    },
     title_resolver::{HttpTitleResolver, DEFAULT_TITLE_TIMEOUT},
     violation::Violation,
     walker::collect_org_files,
@@ -161,7 +165,7 @@ fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
             return Ok(ERROR_EXIT_CODE);
         }
     };
-    let options = lint_options(cli, &config);
+    let mut options = lint_options(cli, &config);
     let excluded = match ExcludedPaths::new(&root, &config.exclude) {
         Ok(excluded) => excluded,
         Err(err) => {
@@ -198,6 +202,8 @@ fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
         return Ok(status.exit_code(must_fail_on_violations));
     }
 
+    options.note_index = Arc::new(note_index(&cli.paths, &files, &options));
+
     if cli.add_noqa {
         run_add_noqa(&files, &options, out, &mut status)?;
     } else if cli.fix {
@@ -231,6 +237,35 @@ fn collect_files(
     files
 }
 
+/// The IDs of `files`, read beforehand for the rules that compare files.
+///
+/// Links are only known to be broken when a directory is linted: a file given
+/// alone, as by a pre-commit hook, may link to any other note. They may also
+/// lead to an excluded note.
+fn note_index(paths: &[PathBuf], files: &[PathBuf], options: &LintOptions) -> NoteIndex {
+    let compares_files = [DUPLICATE_IDENTIFIERS_ID, IDENTIFIER_LINKS_ID]
+        .iter()
+        .any(|rule_id| options.has_enabled_rule(rule_id));
+    if !compares_files {
+        return NoteIndex::default();
+    }
+
+    let index = NoteIndex::of_files(files);
+    let checks_links = options.has_enabled_rule(IDENTIFIER_LINKS_ID);
+    if !checks_links || !paths.iter().any(|path| path.is_dir()) {
+        return index;
+    }
+
+    // A directory that cannot be read may hold the missing targets.
+    let all_notes: Result<Vec<PathBuf>, _> = collect_org_files(paths, &ExcludedPaths::default())
+        .into_iter()
+        .collect();
+    match all_notes {
+        Ok(all_notes) => index.with_all_notes(&all_notes),
+        Err(_) => index,
+    }
+}
+
 /// The configuration given with `--config`, else the one found from the
 /// current directory, else the defaults, with the directory its paths start
 /// from. A discovered file belongs to the project it is in. One given with
@@ -258,6 +293,7 @@ fn lint_options(cli: &Cli, config: &Config) -> LintOptions {
         ignored: config.ignore.iter().chain(&cli.ignore).cloned().collect(),
         settings: config.apply_to(RuleSettings::default()),
         title_resolver: title_resolver(cli, config),
+        ..LintOptions::default()
     }
 }
 

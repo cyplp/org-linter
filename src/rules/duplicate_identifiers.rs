@@ -1,73 +1,86 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use super::Rule;
+use super::{IdentifierIndex, Rule};
 use crate::{
     document::Document,
-    line_kind::{property_drawers, property_key, property_value_start},
+    identifiers::{find_identifiers, IdentifierKey},
     violation::Violation,
 };
 
-/// Properties that links lead to: `[[id:...]]` and `[[#...]]`.
-const IDENTIFIER_KEYS: [&str; 2] = ["ID", "CUSTOM_ID"];
+pub const DUPLICATE_IDENTIFIERS_ID: &str = "ORG020";
 
-/// ORG020 – An identifier must name a single heading of the file.
+/// ORG020 – An identifier must name a single heading.
 ///
-/// Copying a subtree copies its identifiers: links then lead to the first
-/// heading that has them, whichever was meant.
-pub struct DuplicateIdentifiers;
+/// Copying a subtree, or a file, copies its identifiers: links then lead to the
+/// first heading that has them, whichever was meant. An `ID` is looked for in
+/// all the notes, a `CUSTOM_ID` only in its file.
+pub struct DuplicateIdentifiers {
+    index: Arc<dyn IdentifierIndex>,
+}
 
-/// The identifier that a line of a property drawer sets, as its key and value.
-fn identifier(line: &str, value_start: usize) -> Option<(&'static str, &str)> {
-    let line_key = property_key(line)?;
-    let key = IDENTIFIER_KEYS
-        .into_iter()
-        .find(|key| key.eq_ignore_ascii_case(line_key))?;
-    let value = line[value_start..].trim_end();
-    (!value.is_empty()).then_some((key, value))
+impl DuplicateIdentifiers {
+    pub fn new(index: Arc<dyn IdentifierIndex>) -> Self {
+        Self { index }
+    }
 }
 
 impl Rule for DuplicateIdentifiers {
     fn id(&self) -> &str {
-        "ORG020"
+        DUPLICATE_IDENTIFIERS_ID
     }
     fn description(&self) -> &str {
-        "Each ID and CUSTOM_ID must be set only once in a file"
+        "Each ID must be set only once, and each CUSTOM_ID once per file"
     }
 
     fn check(&self, doc: &Document) -> Vec<Violation> {
         let kinds = doc.line_kinds();
-        let mut first_line_nos: HashMap<(&str, String), usize> = HashMap::new();
+        let mut first_line_nos: HashMap<(IdentifierKey, String), usize> = HashMap::new();
         let mut violations = Vec::new();
 
         // Org finds no identifier in the other drawers: ORG017 reports them.
-        for line_idx in property_drawers(&kinds).into_iter().flatten() {
-            let line = &doc.lines[line_idx];
-            let Some((key, value)) = property_value_start(line, kinds[line_idx])
-                .and_then(|value_start| identifier(line, value_start))
-            else {
-                continue;
-            };
-
-            // Org ignores case when it follows a link (`org-find-property`).
+        for identifier in find_identifiers(&doc.lines, &kinds) {
+            let line_no = identifier.line_idx + 1;
+            // Org ignores case when it looks for a property in a file
+            // (`org-find-property`).
             let first_line_no = *first_line_nos
-                .entry((key, value.to_lowercase()))
-                .or_insert(line_idx + 1);
-            if first_line_no != line_idx + 1 {
-                let message = format!("Duplicate {key}: {value} (first on line {first_line_no})");
-                violations.push(Violation::new(self.id(), line_idx + 1, message));
+                .entry((identifier.key, identifier.value.to_lowercase()))
+                .or_insert(line_no);
+
+            let first_place = if first_line_no != line_no {
+                Some(format!("on line {first_line_no}"))
+            } else if identifier.key == IdentifierKey::Id {
+                self.index
+                    .location_in_previous_file(identifier.value)
+                    .map(|location| format!("in {}, line {}", location.path, location.line_no))
+            } else {
+                None
+            };
+            if let Some(first_place) = first_place {
+                let message = format!(
+                    "Duplicate {}: {} (first {first_place})",
+                    identifier.key.name(),
+                    identifier.value
+                );
+                violations.push(Violation::new(self.id(), line_no, message));
             }
         }
 
         violations
+    }
+
+    fn depends_on_other_files(&self) -> bool {
+        true
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rules::{IdentifierLocation, UnknownIdentifiers};
 
     fn violations(src: &str) -> Vec<Violation> {
-        DuplicateIdentifiers.check(&Document::from_content(src))
+        DuplicateIdentifiers::new(Arc::new(UnknownIdentifiers)).check(&Document::from_content(src))
     }
 
     /// A heading with a property drawer of 1 line: 4 lines in all.
@@ -93,6 +106,38 @@ mod tests {
             Violation::new("ORG020", 19, "Duplicate ID: 6f1c (first on line 3)"),
         ];
         assert_eq!(violations(&content), expected);
+    }
+
+    /// Another file sets the ID `6f1c`, and nothing else.
+    struct OtherFile;
+
+    impl IdentifierIndex for OtherFile {
+        fn location_in_previous_file(&self, id: &str) -> Option<IdentifierLocation> {
+            (id == "6f1c").then(|| IdentifierLocation {
+                path: "a.org".to_string(),
+                line_no: 7,
+            })
+        }
+
+        fn can_have_target(&self, _id: &str) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn ids_of_the_other_files_count() {
+        let content = [":ID: 6f1c", ":ID: 6f1c", ":ID: 1", ":CUSTOM_ID: 6f1c"]
+            .map(heading_with)
+            .concat();
+
+        let expected = vec![
+            Violation::new("ORG020", 3, "Duplicate ID: 6f1c (first in a.org, line 7)"),
+            Violation::new("ORG020", 7, "Duplicate ID: 6f1c (first on line 3)"),
+        ];
+        assert_eq!(
+            DuplicateIdentifiers::new(Arc::new(OtherFile)).check(&Document::from_content(&content)),
+            expected
+        );
     }
 
     #[test]

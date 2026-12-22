@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
   is wrong. `--fix` corrects the day name.
 - ORG019 reports Markdown links, bold and code blocks. `--fix` converts links and
   code blocks to Org.
-- ORG020 reports the `:ID:` and `:CUSTOM_ID:` set several times in a file.
+- ORG020 reports the `:ID:` set several times, even in different files, and the
+  `:CUSTOM_ID:` set several times in a file.
 - ORG021 reports the `[[#custom-id]]` and `[[*Title]]` links that lead nowhere.
 - ORG022 reports the links to files that do not exist.
 - ORG023 reports the footnotes without definition or reference, or defined twice.
@@ -35,12 +36,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
   `--fix` gives it to them. Disabled by default.
 - ORG030 reports the headings that end with `.`, `,`, `;` or `:`. Disabled by
   default.
+- ORG031 reports the `[[id:...]]` links that lead to no note, when a directory is
+  linted. Disabled by default.
 
 ### Changed
 
 - Library: `all_rules` takes `RulePorts` instead of a title resolver.
-- Library: `LintOptions`, `Config` and `RuleSettings` have new fields, for `enable`
-  and for the settings of the new rules.
+- Library: `LintOptions`, `Config` and `RuleSettings` have new fields, for `enable`,
+  the settings of the new rules, and the IDs of the other files.
 
 ### Fixed
 

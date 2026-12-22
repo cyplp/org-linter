@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
   runs it, and `--list-rules` tells which ones are.
 - ORG028 reports the keywords that are not in lowercase, or uppercase with
   `keyword_case`. `--fix` converts them. Disabled by default.
+- ORG029 reports the items whose bullet is not that of the first one of their list.
+  `--fix` gives it to them. Disabled by default.
 
 ### Changed
 

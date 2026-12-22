@@ -127,6 +127,7 @@ mod heading_increment;
 mod internal_links;
 mod keyword_case;
 mod line_length;
+mod list_bullets;
 mod markdown_syntax;
 mod multiple_blank_lines;
 mod noqa_usage;
@@ -156,6 +157,7 @@ pub use heading_increment::HeadingIncrement;
 pub use internal_links::InternalLinks;
 pub use keyword_case::{KeywordCase, KeywordCaseRule};
 pub use line_length::LineLength;
+pub use list_bullets::ListBullets;
 pub use markdown_syntax::MarkdownSyntax;
 pub use multiple_blank_lines::MultipleBlankLines;
 pub use noqa_usage::{NoqaUsage, NOQA_USAGE_ID};
@@ -268,6 +270,7 @@ fn text_rules(settings: &RuleSettings, ports: RulePorts) -> Vec<Box<dyn Rule>> {
         Box::new(KeywordCaseRule {
             case: settings.keyword_case,
         }),
+        Box::new(ListBullets),
     ]
 }
 
@@ -298,7 +301,7 @@ mod tests {
 
     /// Documents mixing every fixable problem, including the cases that
     /// broke fixes before: accents, wide characters, indentation, blocks.
-    const MESSY_DOCUMENTS: [&str; 10] = [
+    const MESSY_DOCUMENTS: [&str; 11] = [
         "* H  \n\n\n\ntext\twith tab \nSee https://a.org. and =https://b.org=\n\n\n",
         "* Café\n\n- item\n  | é | ab |\n  |-+-|\n  | x | 日本 |\n\n|a|b|\n| ccc |\n",
         "* H\n\n#+BEGIN_SRC makefile\nall:\n\techo  \n\n\n#+END_SRC\n\t\nend",
@@ -309,6 +312,7 @@ mod tests {
         // Useless directives, one of them between two blank lines.
         "* H\n\n# noqa-next-line: ORG005\n\ntext # noqa: ORG002, ORG003\n",
         "* Shopping [0/2]\n\n- [X] bread\n- [ ] milk\n",
+        "* H\n\n- a\n+ b\n  1. c\n  2) d\n",
         // Headings without title.
         "* H\n** \t\n:PROPERTIES:\n:ID: 1\n:END:\n** # noqa: ORG003\n",
         // Pasted from Markdown.
@@ -462,8 +466,8 @@ mod tests {
         assert_eq!(
             fix_order,
             vec![
-                "ORG019", "ORG003", "ORG013", "ORG018", "ORG024", "ORG028", "ORG002", "ORG004",
-                "ORG009", "ORG012", "ORG014"
+                "ORG019", "ORG003", "ORG013", "ORG018", "ORG024", "ORG028", "ORG029", "ORG002",
+                "ORG004", "ORG009", "ORG012", "ORG014"
             ]
         );
     }
@@ -500,7 +504,7 @@ mod tests {
             fixable_ids,
             vec![
                 "ORG002", "ORG003", "ORG004", "ORG009", "ORG012", "ORG013", "ORG018", "ORG019",
-                "ORG024", "ORG028", "ORG014"
+                "ORG024", "ORG028", "ORG029", "ORG014"
             ]
         );
     }

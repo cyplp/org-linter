@@ -3,7 +3,7 @@
 
 use crate::line_kind::LineKind;
 
-const DEFAULT_TODO_KEYWORDS: [&str; 2] = ["TODO", "DONE"];
+const DEFAULT_TODO_SEQUENCE: &str = "TODO | DONE";
 
 /// Keywords of the file that set its TODO keywords.
 const TODO_SETTINGS: [&str; 3] = ["TODO", "SEQ_TODO", "TYP_TODO"];
@@ -12,31 +12,72 @@ const COMMENT_KEYWORD: &str = "COMMENT";
 
 /// TODO keywords of a file. Those set in the configuration of Emacs cannot be
 /// known.
-pub struct TodoKeywords(Vec<String>);
+pub struct TodoKeywords {
+    todo: Vec<String>,
+    done: Vec<String>,
+    is_set_by_file: bool,
+}
+
+/// What a heading is to those who count tasks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeadingState {
+    Todo,
+    Done,
+    /// Its first word may be a keyword set in the configuration of Emacs.
+    MaybeTask,
+    Plain,
+}
 
 impl TodoKeywords {
     /// The keywords that the file sets, or those of Org.
     pub fn of_lines(lines: &[String], kinds: &[LineKind]) -> Self {
-        let keywords: Vec<String> = lines
+        let mut keywords = Self {
+            todo: vec![],
+            done: vec![],
+            is_set_by_file: true,
+        };
+        let settings = lines
             .iter()
             .zip(kinds)
             .filter(|(_, kind)| **kind == LineKind::Directive)
-            .filter_map(|(line, _)| todo_setting(line))
-            .flat_map(str::split_whitespace)
-            .filter(|word| *word != "|")
-            // `WAIT(w@/!)`: the parenthesis holds a key and logging options.
-            .map(|word| word.split('(').next().unwrap_or(word).to_string())
-            .collect();
-
-        if keywords.is_empty() {
-            Self(DEFAULT_TODO_KEYWORDS.map(String::from).to_vec())
-        } else {
-            Self(keywords)
+            .filter_map(|(line, _)| todo_setting(line));
+        for setting in settings {
+            keywords.read_sequence(setting);
         }
+
+        if keywords.todo.is_empty() && keywords.done.is_empty() {
+            keywords.read_sequence(DEFAULT_TODO_SEQUENCE);
+            keywords.is_set_by_file = false;
+        }
+        keywords
+    }
+
+    /// `TODO NEXT(n) | DONE(d@/!)`: the parenthesis holds a key and logging
+    /// options. Without a bar, only the last keyword means that it is done.
+    fn read_sequence(&mut self, sequence: &str) {
+        let (todo, done) = match sequence.split_once('|') {
+            Some(parts) => parts,
+            None => {
+                let trimmed = sequence.trim();
+                let last_word_start = trimmed.rfind([' ', '\t']).map_or(0, |idx| idx + 1);
+                trimmed.split_at(last_word_start)
+            }
+        };
+        let names = |words: &str| -> Vec<String> {
+            words
+                .split_whitespace()
+                .map(|word| word.split('(').next().unwrap_or(word).to_string())
+                .collect()
+        };
+        self.todo.extend(names(todo));
+        self.done.extend(names(done));
     }
 
     fn contains(&self, word: &str) -> bool {
-        self.0.iter().any(|keyword| keyword == word)
+        self.todo
+            .iter()
+            .chain(&self.done)
+            .any(|keyword| keyword == word)
     }
 }
 
@@ -47,6 +88,31 @@ fn todo_setting(line: &str) -> Option<&str> {
         .iter()
         .any(|setting| name.eq_ignore_ascii_case(setting))
         .then_some(value)
+}
+
+/// State of the task that a heading line may be.
+pub(crate) fn heading_state(line: &str, keywords: &TodoKeywords) -> HeadingState {
+    let content = line.trim_start_matches('*').trim();
+    let (first_word, rest) = content.split_once([' ', '\t']).unwrap_or((content, ""));
+
+    if keywords.done.iter().any(|keyword| keyword == first_word) {
+        HeadingState::Done
+    } else if keywords.contains(first_word) {
+        HeadingState::Todo
+    } else if !keywords.is_set_by_file && !rest.is_empty() && can_be_todo_keyword(first_word) {
+        HeadingState::MaybeTask
+    } else {
+        HeadingState::Plain
+    }
+}
+
+/// Whether a word looks like a TODO keyword, as `NEXT` does.
+pub(crate) fn can_be_todo_keyword(word: &str) -> bool {
+    word.chars().count() > 1
+        && word != COMMENT_KEYWORD
+        && word
+            .chars()
+            .all(|ch| ch.is_uppercase() || matches!(ch, '-' | '_'))
 }
 
 /// Title of a heading line, without its stars, TODO keyword, priority, tags
@@ -132,7 +198,7 @@ fn without_cookies(title: &str) -> String {
 
 /// Length of the statistics cookie starting `text`, `[1/3]` or `[33%]`, with
 /// or without its numbers. Zero if there is none.
-fn cookie_length(text: &str) -> usize {
+pub(crate) fn cookie_length(text: &str) -> usize {
     let Some(end) = text.find(']') else { return 0 };
     let content = &text[1..end];
     let has_digits = |number: &str| number.bytes().all(|byte| byte.is_ascii_digit());

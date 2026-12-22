@@ -198,6 +198,7 @@ org-linter --stats ~/notes
 | ORG021 | Links to a heading or a `CUSTOM_ID` of the file must lead to one          |         |
 | ORG022 | Links to files must lead to an existing one                               |         |
 | ORG023 | Each footnote must have a definition and a reference                      |         |
+| ORG024 | Statistics cookies must match the tasks or checkboxes they count          |    ✓    |
 
 ### ORG003 and property values
 
@@ -292,6 +293,17 @@ ORG022 looks for files from the directory of the document, as Emacs does. It
 does not check remote files (`/ssh:host:/path`), attachments, nor paths with an
 environment variable. It also accepts a link right below `#+RESULTS:`: running the
 source block creates the file again.
+
+### ORG024 and statistics cookies
+
+ORG024 counts as Emacs does, `COOKIE_DATA` property included. It leaves a cookie
+alone when the right count is not certain:
+
+- nothing to count, as in `* Part [1/2]`;
+- both tasks and checkboxes below the heading, without `COOKIE_DATA` to choose;
+- a child heading starting with a word in capitals, such as `NEXT`, that may be
+  a TODO keyword of your Emacs configuration. Set the keywords in the file with
+  `#+TODO:` to have them counted.
 
 ### org-roam notes
 
@@ -398,6 +410,8 @@ cp /tmp/agenda.org agenda.fixed
 - `src/markdown.rs`: finds Markdown syntax, and converts it to Org.
 - `src/noqa.rs`: parses `# noqa` comments.
 - `src/plain_list.rs`: finds the items of each plain list.
+- `src/statistics.rs`: counts the tasks and checkboxes behind each statistics
+  cookie.
 - `src/timestamp.rs`: finds what is wrong with the timestamps of a line.
 - `src/title_resolver.rs`: fetches page titles over HTTP. Only `main.rs` knows
   it: rules get it through the `TitleResolver` trait.

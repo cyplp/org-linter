@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use super::Rule;
 use crate::{
     document::Document,
-    heading::{heading_title, TodoKeywords},
+    heading::{can_be_todo_keyword, heading_title, TodoKeywords},
     inline_markup::link_paths,
     line_kind::{property_drawers, property_key, property_value_start, LineKind},
     violation::Violation,
@@ -73,11 +73,7 @@ fn normalized_title(title: &str) -> String {
 fn possible_titles(title: &str) -> Vec<String> {
     let mut titles = vec![normalized_title(title)];
     if let Some((first_word, rest)) = title.split_once(' ') {
-        let can_be_keyword = first_word.chars().count() > 1
-            && first_word
-                .chars()
-                .all(|ch| ch.is_uppercase() || matches!(ch, '-' | '_'));
-        if can_be_keyword {
+        if can_be_todo_keyword(first_word) {
             titles.push(normalized_title(rest));
         }
     }

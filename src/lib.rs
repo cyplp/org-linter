@@ -33,6 +33,7 @@ pub mod noqa;
 pub mod output;
 pub mod plain_list;
 pub mod rules;
+pub mod statistics;
 pub mod timestamp;
 pub mod title_resolver;
 pub mod violation;

@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
 - ORG021 reports the `[[#custom-id]]` and `[[*Title]]` links that lead nowhere.
 - ORG022 reports the links to files that do not exist.
 - ORG023 reports the footnotes without definition or reference, or defined twice.
+- ORG024 reports the statistics cookies, `[1/3]` or `[33%]`, that are out of date.
+  `--fix` updates them.
 
 ### Changed
 

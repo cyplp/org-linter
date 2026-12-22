@@ -12,6 +12,30 @@ const LIST_END_BLANK_LINES: usize = 2;
 struct OpenItem {
     line_idx: usize,
     indent: usize,
+    /// Position among the items of the document.
+    item_idx: usize,
+}
+
+/// Item of a plain list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListItem {
+    pub line_idx: usize,
+    /// Position, among the items of the document, of the one holding it.
+    pub parent: Option<usize>,
+    /// Line of the item before it in the same list.
+    pub previous_line_idx: Option<usize>,
+    /// Less indented than the item before it, without being at the level of
+    /// another one: how Org reads such a list is hard to tell.
+    pub is_misaligned: bool,
+    /// Position of the item holding the block or the drawer it is in.
+    pub block_holder: Option<usize>,
+}
+
+/// State of the checkbox of an item. Org only knows an uppercase `[X]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Checkbox {
+    Checked,
+    Unchecked,
 }
 
 /// Lines whose lists are read on their own: the document, or the content of
@@ -20,14 +44,17 @@ struct Scope {
     end_idx: usize,
     open_items: Vec<OpenItem>,
     blank_count: usize,
+    /// Item holding the block that this scope is the content of.
+    holder: Option<usize>,
 }
 
 impl Scope {
-    fn ending_at(end_idx: usize) -> Self {
+    fn ending_at(end_idx: usize, holder: Option<usize>) -> Self {
         Self {
             end_idx,
             open_items: vec![],
             blank_count: 0,
+            holder,
         }
     }
 
@@ -69,7 +96,30 @@ impl Scope {
 /// ```
 pub fn previous_items(lines: &[String], kinds: &[LineKind]) -> Vec<Option<usize>> {
     let mut previous = vec![None; lines.len()];
-    let mut scopes = vec![Scope::ending_at(lines.len())];
+    for item in list_items(lines, kinds) {
+        previous[item.line_idx] = item.previous_line_idx;
+    }
+    previous
+}
+
+/// The items of the plain lists of a document, in its order.
+///
+/// ```
+/// # use org_linter::document::Document;
+/// use org_linter::plain_list::list_items;
+///
+/// let content = "- one\n  - nested\n- two\n";
+/// let document = Document::from_content(content);
+///
+/// let parents: Vec<Option<usize>> = list_items(&document.lines, &document.line_kinds())
+///     .iter()
+///     .map(|item| item.parent)
+///     .collect();
+/// assert_eq!(parents, [None, Some(0), None]);
+/// ```
+pub fn list_items(lines: &[String], kinds: &[LineKind]) -> Vec<ListItem> {
+    let mut items: Vec<ListItem> = Vec::new();
+    let mut scopes = vec![Scope::ending_at(lines.len(), None)];
 
     for (line_idx, line) in lines.iter().enumerate() {
         // The end line of a block does not end the item holding the block,
@@ -80,7 +130,7 @@ pub fn previous_items(lines: &[String], kinds: &[LineKind]) -> Vec<Option<usize>
         }
 
         if kinds[line_idx].heading_level().is_some() {
-            scopes = vec![Scope::ending_at(lines.len())];
+            scopes = vec![Scope::ending_at(lines.len(), None)];
             continue;
         }
 
@@ -96,19 +146,63 @@ pub fn previous_items(lines: &[String], kinds: &[LineKind]) -> Vec<Option<usize>
         let indent = indent_width(line);
         let closed_item = scope.read_text_line(indent);
         if kinds[line_idx] == LineKind::Text && bullet(line).is_some() {
-            previous[line_idx] = closed_item
-                .filter(|item| item.indent == indent)
-                .map(|item| item.line_idx);
-            scope.open_items.push(OpenItem { line_idx, indent });
+            let is_misaligned = closed_item
+                .as_ref()
+                .is_some_and(|item| item.indent != indent);
+            let previous_item = closed_item.filter(|item| item.indent == indent);
+            let item_idx = items.len();
+            items.push(ListItem {
+                line_idx,
+                parent: scope.open_items.last().map(|item| item.item_idx),
+                previous_line_idx: previous_item.map(|item| item.line_idx),
+                is_misaligned,
+                block_holder: scope.holder,
+            });
+            scope.open_items.push(OpenItem {
+                line_idx,
+                indent,
+                item_idx,
+            });
         }
 
         let scope_end_idx = scope.end_idx;
         if let Some(end_idx) = container_end(lines, kinds, line_idx, scope_end_idx) {
-            scopes.push(Scope::ending_at(end_idx));
+            let holder = scope
+                .open_items
+                .last()
+                .map(|item| item.item_idx)
+                .or(scope.holder);
+            scopes.push(Scope::ending_at(end_idx, holder));
         }
     }
 
-    previous
+    items
+}
+
+/// The checkbox of the item starting on `line`, after its bullet and the
+/// number it may set (`[@5]`).
+///
+/// ```
+/// use org_linter::plain_list::{checkbox, Checkbox};
+///
+/// let states = ["- [X] a", "1. [@5] [-] b", "- c"].map(checkbox);
+/// assert_eq!(states, [Some(Checkbox::Checked), Some(Checkbox::Unchecked), None]);
+/// ```
+pub fn checkbox(line: &str) -> Option<Checkbox> {
+    let after_bullet = line.trim_start().strip_prefix(bullet(line)?)?.trim_start();
+    let content = match after_bullet.strip_prefix("[@") {
+        Some(counter) => counter.split_once(']')?.1.trim_start(),
+        None => after_bullet,
+    };
+
+    if content.starts_with("[X]") {
+        Some(Checkbox::Checked)
+    } else {
+        ["[ ]", "[-]", "[x]"]
+            .iter()
+            .any(|unchecked| content.starts_with(unchecked))
+            .then_some(Checkbox::Unchecked)
+    }
 }
 
 /// Column where the text of the item starting on `line` starts, a single

@@ -1,4 +1,5 @@
-//! Inline markup of a line of Org text: verbatim, code and bracket links.
+//! Inline markup of a line of Org text: links, and what Org does not parse as
+//! text (verbatim, code, export snippets, LaTeX...).
 
 use std::ops::Range;
 
@@ -13,6 +14,22 @@ const MARKUP_PRE_CHARS: [char; 5] = ['-', '(', '\'', '"', '{'];
 /// whitespace aside).
 const MARKUP_POST_CHARS: [char; 13] = [
     '-', '.', ',', ':', '!', '?', ';', '\'', '"', ')', '}', '\\', '[',
+];
+
+/// Characters that are neither letters nor digits, but that Org counts as
+/// part of a word: `src_` and `call_` start nothing right after them.
+const WORD_SYMBOLS: [char; 3] = ['\'', '$', '%'];
+
+/// Characters that cannot follow the `$` opening a LaTeX fragment.
+const MATH_START_EXCLUDED_CHARS: [char; 6] = [' ', '\t', ',', '.', ';', '$'];
+
+/// Characters that cannot come before the `$` closing a LaTeX fragment.
+const MATH_END_EXCLUDED_CHARS: [char; 4] = [' ', '\t', ',', '.'];
+
+/// Symbols that, like letters and digits, cannot follow the `$` closing a
+/// LaTeX fragment.
+const MATH_POST_EXCLUDED_CHARS: [char; 13] = [
+    '%', '&', '*', '+', '-', '/', '=', '\\', '_', '|', '~', '$', '€',
 ];
 
 fn is_markup_opening(line: &str, pos: usize) -> bool {
@@ -44,6 +61,167 @@ pub fn verbatim_markup_end(line: &str, pos: usize) -> Option<usize> {
         .map(|(offset, _)| content_start + offset)
         .find(|&marker_pos| marker_pos > content_start && is_markup_closing(line, marker_pos))
         .map(|marker_pos| marker_pos + marker.len_utf8())
+}
+
+/// End of the markup starting at `pos` whose content Org does not parse as
+/// text, if any starts there. Delimited as `org-element` does, on one line.
+pub fn raw_markup_end(line: &str, pos: usize) -> Option<usize> {
+    let text = &line[pos..];
+    let raw_length = || {
+        export_snippet_length(text)
+            .or_else(|| macro_length(text))
+            .or_else(|| latex_command_length(text))
+            .or_else(|| delimited_length(text, "\\(", "\\)"))
+            .or_else(|| delimited_length(text, "\\[", "\\]"))
+            .or_else(|| delimited_length(text, "$$", "$$"))
+            .or_else(|| dollar_math_length(line, pos))
+            .or_else(|| {
+                is_word_start(line, pos)
+                    .then(|| inline_src_block_length(text).or_else(|| babel_call_length(text)))
+                    .flatten()
+            })
+            .map(|length| pos + length)
+    };
+    verbatim_markup_end(line, pos).or_else(raw_length)
+}
+
+fn is_word_start(line: &str, pos: usize) -> bool {
+    line[..pos]
+        .chars()
+        .next_back()
+        .is_none_or(|ch| !ch.is_alphanumeric() && !WORD_SYMBOLS.contains(&ch))
+}
+
+/// Length of the group between `opening` and `closing` that `text` starts
+/// with, nested groups included.
+fn paired_length(text: &str, opening: char, closing: char) -> Option<usize> {
+    if !text.starts_with(opening) {
+        return None;
+    }
+
+    let mut depth = 0;
+    for (idx, ch) in text.char_indices() {
+        if ch == opening {
+            depth += 1;
+        } else if ch == closing {
+            depth -= 1;
+            if depth == 0 {
+                return Some(idx + closing.len_utf8());
+            }
+        }
+    }
+    None
+}
+
+/// Length of the text that `opening` starts and the next `closing` ends.
+fn delimited_length(text: &str, opening: &str, closing: &str) -> Option<usize> {
+    let content = text.strip_prefix(opening)?;
+    let content_length = content.find(closing)?;
+    Some(opening.len() + content_length + closing.len())
+}
+
+/// Length of the name `text` starts with, up to one of `delimiters`.
+fn name_length(text: &str, delimiters: [char; 2]) -> Option<usize> {
+    text.find(|ch: char| ch.is_whitespace() || delimiters.contains(&ch))
+        .filter(|&length| length > 0)
+}
+
+/// `src_lang{code}` or `src_lang[headers]{code}`.
+fn inline_src_block_length(text: &str) -> Option<usize> {
+    let after_prefix = text.strip_prefix("src_")?;
+    let after_name = &after_prefix[name_length(after_prefix, ['[', '{'])?..];
+    let after_headers = &after_name[paired_length(after_name, '[', ']').unwrap_or(0)..];
+    let code_length = paired_length(after_headers, '{', '}')?;
+    Some(text.len() - after_headers.len() + code_length)
+}
+
+/// `call_name(arguments)`, with optional `[headers]` before and after the
+/// arguments.
+fn babel_call_length(text: &str) -> Option<usize> {
+    let after_prefix = text.strip_prefix("call_")?;
+    let after_name = &after_prefix[name_length(after_prefix, ['[', '('])?..];
+    let after_headers = &after_name[paired_length(after_name, '[', ']').unwrap_or(0)..];
+    let after_arguments = &after_headers[paired_length(after_headers, '(', ')')?..];
+    let end_headers_length = paired_length(after_arguments, '[', ']').unwrap_or(0);
+    Some(text.len() - after_arguments.len() + end_headers_length)
+}
+
+/// `@@backend:raw text@@`.
+fn export_snippet_length(text: &str) -> Option<usize> {
+    let after_opening = text.strip_prefix("@@")?;
+    let (backend, content) = after_opening.split_once(':')?;
+    let is_backend_name = !backend.is_empty()
+        && backend
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-');
+    if !is_backend_name {
+        return None;
+    }
+
+    let content_length = content.find("@@")?;
+    Some(text.len() - content.len() + content_length + "@@".len())
+}
+
+/// `{{{name}}}` or `{{{name(arguments)}}}`.
+fn macro_length(text: &str) -> Option<usize> {
+    let after_opening = text.strip_prefix("{{{")?;
+    let after_name = after_opening
+        .trim_start_matches(|ch: char| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'));
+    if !after_opening.starts_with(|ch: char| ch.is_ascii_alphabetic()) {
+        return None;
+    }
+
+    let closing = if after_name.starts_with('(') {
+        ")}}}"
+    } else {
+        "}}}"
+    };
+    let closing_idx = after_name.find(closing)?;
+    let has_only_arguments = closing_idx == 0 || after_name.starts_with('(');
+    has_only_arguments.then(|| text.len() - after_name.len() + closing_idx + closing.len())
+}
+
+/// `\name`, followed by any number of `[options]` and `{arguments}`, neither
+/// of which nests.
+fn latex_command_length(text: &str) -> Option<usize> {
+    let after_backslash = text.strip_prefix('\\')?;
+    let after_name = after_backslash.trim_start_matches(|ch: char| ch.is_ascii_alphabetic());
+    if after_name.len() == after_backslash.len() {
+        return None;
+    }
+
+    let mut rest = after_name.strip_prefix('*').unwrap_or(after_name);
+    while let Some(length) = latex_argument_length(rest) {
+        rest = &rest[length..];
+    }
+    Some(text.len() - rest.len())
+}
+
+fn latex_argument_length(text: &str) -> Option<usize> {
+    let (closing, excluded_chars): (char, &[char]) = match text.chars().next()? {
+        '[' => (']', &['[', '{', '}']),
+        '{' => ('}', &['{']),
+        _ => return None,
+    };
+    let end_idx = 1 + text[1..].find(|ch| ch == closing || excluded_chars.contains(&ch))?;
+    text[end_idx..].starts_with(closing).then_some(end_idx + 1)
+}
+
+/// `$math$`. Org is strict about what surrounds the dollars, so that amounts
+/// of money are not read as math.
+fn dollar_math_length(line: &str, pos: usize) -> Option<usize> {
+    let content = line[pos..].strip_prefix('$')?;
+    if line[..pos].ends_with('$') || content.starts_with(MATH_START_EXCLUDED_CHARS) {
+        return None;
+    }
+
+    let content_length = content.find('$')?;
+    let can_close = !content[..content_length].ends_with(MATH_END_EXCLUDED_CHARS)
+        && content[content_length + 1..]
+            .chars()
+            .next()
+            .is_none_or(|ch| !ch.is_alphanumeric() && !MATH_POST_EXCLUDED_CHARS.contains(&ch));
+    can_close.then_some(content_length + 2)
 }
 
 /// Parts of a line that Emacs hides, links showing their description only
@@ -125,6 +303,55 @@ mod tests {
             .filter(|(idx, _)| !hidden.iter().any(|range| range.contains(idx)))
             .map(|(_, ch)| ch)
             .collect()
+    }
+
+    #[test]
+    fn raw_markup_is_delimited_like_org_does() {
+        // Checked against Emacs: `org-element-context`.
+        let raw_markups = [
+            "=verbatim=",
+            "~code~",
+            "src_sh{curl a | awk '{print $1}'}",
+            "src_sh[:results raw]{curl a}",
+            "call_fetch(url=\"a\")",
+            "call_fetch[:var a=1](b)[:results raw]",
+            "@@html:<a href=\"b\">@@",
+            "{{{name}}}",
+            "{{{link(a, b)}}}",
+            "\\url{a}",
+            "\\href[b]{c}{d}",
+            "\\(a\\)",
+            "\\[a\\]",
+            "$$a$$",
+            "$a$",
+        ];
+
+        let ends = raw_markups.map(|markup| raw_markup_end(&format!("({markup}) x"), 1));
+
+        assert_eq!(ends, raw_markups.map(|markup| Some(1 + markup.len())));
+    }
+
+    #[test]
+    fn text_close_to_raw_markup_is_text() {
+        let texts = [
+            "src_sh a {b}",
+            "src_{a}",
+            "src_sh{a",
+            "call_fetch[a]",
+            "@@html a@@",
+            "@@html:a",
+            "{{{1(a)}}}",
+            "{{{name a}}}",
+            "\\(a",
+            "$5 and $6",
+            "$ a$",
+            "$a $",
+        ];
+
+        let ends = texts.map(|text| raw_markup_end(text, 0));
+
+        assert_eq!(ends, [None; 12]);
+        assert_eq!(raw_markup_end("xsrc_sh{a}", 1), None);
     }
 
     #[test]

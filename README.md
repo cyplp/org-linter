@@ -183,7 +183,10 @@ configuration to measure links as written.
 ### ORG013 and network access
 
 ORG013 ignores URLs inside source, example, export, comment and verse
-blocks, inside `=verbatim=` and `~code~`, and in `<https://...>` links.
+blocks, and in `<https://...>` links. Inside a line, it ignores what Org does
+not read as text: `=verbatim=`, `~code~`, inline code (`src_sh{...}`,
+`call_name(...)`), export snippets (`@@html:...@@`), macros (`{{{name(...)}}}`)
+and LaTeX (`\url{...}`, `$...$`).
 It also leaves keyword and property values alone, since they are raw
 data, such as the address of a `#+SETUPFILE` or the `ROAM_REFS` of an
 org-roam note. Only `#+CAPTION` is checked: `#+TITLE` is Org text too,
@@ -266,7 +269,7 @@ cargo run -- --check path/to/file.org
 - `src/main.rs`: CLI entry point (clap).
 - `src/linter.rs`: checks, fixes and `noqa` insertion for a single file.
 - `src/walker.rs`: collects `.org` files from paths.
-- `src/inline_markup.rs`: finds verbatim text and links inside a line.
+- `src/inline_markup.rs`: finds links, code, LaTeX... inside a line.
 - `src/noqa.rs`: parses `# noqa` comments.
 - `src/plain_list.rs`: finds the items of each plain list.
 - `src/document.rs`: in-memory representation of a file.

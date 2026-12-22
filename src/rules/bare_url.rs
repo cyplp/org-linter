@@ -1,6 +1,6 @@
 use super::{FixStage, Fixable, Rule};
 use crate::{
-    document::Document, inline_markup::verbatim_markup_end, line_kind::LineKind, noqa::NoqaMap,
+    document::Document, inline_markup::raw_markup_end, line_kind::LineKind, noqa::NoqaMap,
     violation::Violation,
 };
 use std::collections::HashMap;
@@ -185,11 +185,12 @@ fn angle_link_end(line: &str, pos: usize) -> Option<usize> {
 }
 
 /// End of a span starting at `pos` whose URLs are not bare: an existing
-/// link, or inline verbatim/code that must stay untouched.
+/// link, or markup that Org does not parse as text (code, export snippets,
+/// LaTeX...), which a link would break.
 fn ignored_span_end(line: &str, pos: usize) -> Option<usize> {
     bracket_link_end(line, pos)
         .or_else(|| angle_link_end(line, pos))
-        .or_else(|| verbatim_markup_end(line, pos))
+        .or_else(|| raw_markup_end(line, pos))
 }
 
 /// Ranges of the bare URLs of a line. Unlike Org (`word-start`), a URL
@@ -376,6 +377,25 @@ mod tests {
         fn resolve(&self, _url: &str) -> Option<String> {
             self.0.map(str::to_string)
         }
+    }
+
+    #[test]
+    fn urls_in_raw_markup_are_left_untouched() {
+        let content = concat!(
+            "Run src_sh{curl https://a.org/api} or call_get(url=\"https://a.org\").\n",
+            "See @@html:<a href=\"https://a.org/raw\">x</a>@@ and {{{link(https://a.org)}}}.\n",
+            "Read \\url{https://a.org/a} and \\href{https://a.org}{b}.\n",
+        );
+        let mut document = doc(content);
+        let rule = BareUrl::new(Box::new(FixedTitle(None)));
+
+        let violations = rule.check(&document);
+        let fix_count = rule.fix(&mut document, &NoqaMap::default());
+
+        assert_eq!(
+            (violations, fix_count, document.content()),
+            (vec![], 0, content.to_string())
+        );
     }
 
     fn fixed_with_title(src: &str, title: Option<&'static str>) -> Vec<String> {

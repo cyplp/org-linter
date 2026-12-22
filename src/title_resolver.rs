@@ -3,6 +3,8 @@
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use html_escape::decode_html_entities;
+
 use crate::rules::TitleResolver;
 
 pub const DEFAULT_TITLE_TIMEOUT: Duration = Duration::from_secs(3);
@@ -53,15 +55,6 @@ impl TitleResolver for OfflineTitleResolver {
     }
 }
 
-fn decode_entities(text: &str) -> String {
-    text.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-}
-
 fn extract_title(html: &str) -> Option<String> {
     // ASCII lowercasing keeps byte offsets identical to `html`, so the
     // indices found below can slice the original text. `to_lowercase` would
@@ -70,11 +63,11 @@ fn extract_title(html: &str) -> Option<String> {
     let tag_start = lower.find("<title")?;
     let content_start = lower[tag_start..].find('>')? + tag_start + 1;
     let content_end = lower[content_start..].find("</title>")? + content_start;
-    let title = decode_entities(html[content_start..content_end].trim());
+    let title = decode_html_entities(html[content_start..content_end].trim());
     if title.is_empty() {
         None
     } else {
-        Some(title)
+        Some(title.into_owned())
     }
 }
 
@@ -110,6 +103,30 @@ mod tests {
     fn extract_title_decodes_entities() {
         let html = "<html><head><title>Tom &amp; Jerry</title></head></html>";
         assert_eq!(extract_title(html), Some("Tom & Jerry".to_string()));
+    }
+
+    #[test]
+    fn extract_title_decodes_numeric_and_named_entities() {
+        let html = "<title>Foo &#8211; Bar&#x2019;s &eacute;t&eacute;</title>";
+        assert_eq!(extract_title(html), Some("Foo – Bar’s été".to_string()));
+    }
+
+    #[test]
+    fn extract_title_decodes_entities_once() {
+        let html = "<title>The &amp;lt;title&amp;gt; tag</title>";
+        assert_eq!(
+            extract_title(html),
+            Some("The &lt;title&gt; tag".to_string())
+        );
+    }
+
+    #[test]
+    fn extract_title_keeps_what_is_not_an_entity() {
+        let html = "<title>R&D; AT&T &unknown; &#xD800;</title>";
+        assert_eq!(
+            extract_title(html),
+            Some("R&D; AT&T &unknown; &#xD800;".to_string())
+        );
     }
 
     #[test]

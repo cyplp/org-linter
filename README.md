@@ -37,10 +37,12 @@ cargo build --release
 org-linter [OPTIONS] <PATHS>...
 ```
 
-`PATHS` can be files or directories. Directories are walked recursively and
-every file with the `.org` extension is linted. Symbolic links are followed,
-except broken links to files other than `.org` ones and links back to a
-parent directory, which are skipped since no Org file can be behind them.
+`PATHS` can be files or directories. A file is linted whatever its extension.
+Directories are walked recursively, in alphabetical order, and only their
+`.org` files are linted. A file reached several ways is linted once. Symbolic
+links are followed, except broken links to files other than `.org` ones and
+links back to a parent directory, which are skipped since no Org file can be
+behind them.
 
 | Option               | Description                                                       |
 |----------------------|-------------------------------------------------------------------|

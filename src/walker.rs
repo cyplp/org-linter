@@ -1,4 +1,6 @@
+use std::collections::HashSet;
 use std::fmt;
+use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
@@ -31,18 +33,37 @@ impl fmt::Display for WalkError {
 
 impl std::error::Error for WalkError {}
 
-/// Collect all `.org` files under `path` (or just `path` itself if it's a
-/// file), with the entries that could not be looked into.
-pub fn collect_org_files(path: &Path) -> Vec<Result<PathBuf, WalkError>> {
+/// Collect the files to lint, with the entries that could not be looked
+/// into: every given file, whatever its name, and the `.org` files of every
+/// given directory, sorted by name.
+///
+/// A file reached several ways is returned once, under its first path.
+pub fn collect_org_files(paths: &[PathBuf]) -> Vec<Result<PathBuf, WalkError>> {
+    let mut seen_files = HashSet::new();
+    paths
+        .iter()
+        .flat_map(|path| walk(path))
+        .filter(|found| match found {
+            Ok(file_path) => seen_files.insert(file_identity(file_path)),
+            Err(_) => true,
+        })
+        .collect()
+}
+
+/// The same for every path leading to a file: `a.org`, `./a.org`, a link.
+fn file_identity(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn walk(path: &Path) -> Vec<Result<PathBuf, WalkError>> {
     if path.is_file() {
-        if is_org(path) {
-            return vec![Ok(path.to_path_buf())];
-        }
-        return vec![];
+        return vec![Ok(path.to_path_buf())];
     }
 
     WalkDir::new(path)
         .follow_links(true)
+        // The order of the file system changes from one machine to another.
+        .sort_by_file_name()
         .into_iter()
         .filter_map(|found| match found {
             Ok(entry) => is_org_file(&entry).then(|| Ok(entry.into_path())),
@@ -79,14 +100,14 @@ fn is_org(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
     use tempfile::TempDir;
 
-    /// The files found under `path`, and the errors met on the way.
-    fn walk(path: &Path) -> (Vec<PathBuf>, Vec<String>) {
+    /// The files found under `paths`, and the errors met on the way.
+    fn collect(paths: &[&Path]) -> (Vec<PathBuf>, Vec<String>) {
+        let paths: Vec<PathBuf> = paths.iter().map(|path| path.to_path_buf()).collect();
         let mut files = Vec::new();
         let mut errors = Vec::new();
-        for found in collect_org_files(path) {
+        for found in collect_org_files(&paths) {
             match found {
                 Ok(file_path) => files.push(file_path),
                 Err(walk_error) => errors.push(walk_error.to_string()),
@@ -107,7 +128,7 @@ mod tests {
         fs::write(private_dir.join("hidden.org"), "* H\n").unwrap();
         fs::set_permissions(&private_dir, fs::Permissions::from_mode(0o000)).unwrap();
 
-        let result = walk(dir.path());
+        let result = collect(&[dir.path()]);
         // Before asserting, so that the temporary directory can be removed.
         fs::set_permissions(&private_dir, fs::Permissions::from_mode(0o755)).unwrap();
 
@@ -131,7 +152,7 @@ mod tests {
         std::os::unix::fs::symlink(&private_dir, walked_dir.join("private")).unwrap();
         fs::set_permissions(&private_dir, fs::Permissions::from_mode(0o000)).unwrap();
 
-        let result = walk(&walked_dir);
+        let result = collect(&[&walked_dir]);
         // Before asserting, so that the temporary directory can be removed.
         fs::set_permissions(&private_dir, fs::Permissions::from_mode(0o755)).unwrap();
 
@@ -153,7 +174,7 @@ mod tests {
             "{}: No such file or directory (os error 2)",
             link_path.display()
         );
-        assert_eq!(walk(dir.path()), (vec![], vec![expected_error]));
+        assert_eq!(collect(&[dir.path()]), (vec![], vec![expected_error]));
     }
 
     #[cfg(unix)]
@@ -166,7 +187,7 @@ mod tests {
         std::os::unix::fs::symlink(dir.path(), dir.path().join("loop")).unwrap();
 
         assert_eq!(
-            walk(dir.path()),
+            collect(&[dir.path()]),
             (vec![dir.path().join("notes.org")], vec![])
         );
     }
@@ -176,7 +197,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let file_path = dir.path().join("notes.org");
         fs::write(&file_path, "* test\n").unwrap();
-        assert_eq!(walk(&file_path), (vec![file_path], vec![]));
+        assert_eq!(collect(&[&file_path]), (vec![file_path], vec![]));
     }
 
     #[test]
@@ -185,7 +206,7 @@ mod tests {
         fs::write(dir.path().join("notes.md"), "# md").unwrap();
         fs::write(dir.path().join("notes.org"), "* org").unwrap();
         assert_eq!(
-            walk(dir.path()),
+            collect(&[dir.path()]),
             (vec![dir.path().join("notes.org")], vec![])
         );
     }
@@ -196,6 +217,54 @@ mod tests {
         let sub = dir.path().join("sub");
         fs::create_dir(&sub).unwrap();
         fs::write(sub.join("deep.org"), "* H\n").unwrap();
-        assert_eq!(walk(dir.path()), (vec![sub.join("deep.org")], vec![]));
+        assert_eq!(collect(&[dir.path()]), (vec![sub.join("deep.org")], vec![]));
+    }
+
+    #[test]
+    fn files_of_a_directory_are_sorted_by_name() {
+        let dir = TempDir::new().unwrap();
+        // Enough files for the file system to give them in another order.
+        let expected: Vec<PathBuf> = (0..100)
+            .map(|number| dir.path().join(format!("n{number:03}.org")))
+            .collect();
+        for file_path in expected.iter().rev() {
+            fs::write(file_path, "* H\n").unwrap();
+        }
+
+        assert_eq!(collect(&[dir.path()]), (expected, vec![]));
+    }
+
+    #[test]
+    fn file_given_several_times_is_returned_once() {
+        let dir = TempDir::new().unwrap();
+        let file_path = dir.path().join("b.org");
+        fs::write(&file_path, "* H\n").unwrap();
+        fs::write(dir.path().join("a.org"), "* H\n").unwrap();
+        let dotted_path = dir.path().join(".").join("b.org");
+
+        assert_eq!(
+            collect(&[&file_path, dir.path(), &dotted_path]),
+            (vec![file_path, dir.path().join("a.org")], vec![])
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn link_to_a_file_already_found_is_skipped() {
+        let dir = TempDir::new().unwrap();
+        let file_path = dir.path().join("a.org");
+        fs::write(&file_path, "* H\n").unwrap();
+        std::os::unix::fs::symlink("a.org", dir.path().join("link.org")).unwrap();
+
+        assert_eq!(collect(&[dir.path()]), (vec![file_path], vec![]));
+    }
+
+    #[test]
+    fn given_file_is_linted_whatever_its_extension() {
+        let dir = TempDir::new().unwrap();
+        let file_path = dir.path().join("notes.txt");
+        fs::write(&file_path, "* H\n").unwrap();
+
+        assert_eq!(collect(&[&file_path]), (vec![file_path], vec![]));
     }
 }

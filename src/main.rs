@@ -200,11 +200,11 @@ fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
     Ok(status.exit_code(must_fail_on_violations))
 }
 
-/// The `.org` files under `paths`. What cannot be looked into is reported:
+/// The files to lint under `paths`. What cannot be looked into is reported:
 /// the files it holds are missing from the run.
 fn collect_files(paths: &[PathBuf], status: &mut RunStatus) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    for found in paths.iter().flat_map(|path| collect_org_files(path)) {
+    for found in collect_org_files(paths) {
         match found {
             Ok(file_path) => files.push(file_path),
             Err(walk_error) => status.report_error(walk_error),

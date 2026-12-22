@@ -49,7 +49,7 @@ Inline code such as src_sh{curl https://example.org/health} is left alone, and
 so are ~|~ and =* not a heading=.
 
 #+begin_example
-* not a heading
+,* not a heading
 | not | a table |
 https://example.org/not-a-link  
 #+end_example

@@ -65,7 +65,7 @@ impl LineKind {
 
 /// Blocks whose content is not Org markup (source code, export snippets) or
 /// has significant whitespace (verse).
-const VERBATIM_BLOCKS: [&str; 5] = ["SRC", "EXAMPLE", "EXPORT", "COMMENT", "VERSE"];
+pub(crate) const VERBATIM_BLOCKS: [&str; 5] = ["SRC", "EXAMPLE", "EXPORT", "COMMENT", "VERSE"];
 
 const BLOCK_BEGIN_PREFIX: &str = "#+BEGIN_";
 
@@ -358,7 +358,7 @@ fn is_planning_line(line: &str) -> bool {
         .any(|keyword| trimmed.starts_with(keyword))
 }
 
-fn is_drawer_start(line: &str) -> bool {
+pub(crate) fn is_drawer_start(line: &str) -> bool {
     let trimmed = line.trim();
     let Some(name) = trimmed
         .strip_prefix(':')
@@ -373,11 +373,11 @@ fn is_drawer_start(line: &str) -> bool {
             .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-')
 }
 
-fn is_drawer_end(line: &str) -> bool {
+pub(crate) fn is_drawer_end(line: &str) -> bool {
     line.trim().eq_ignore_ascii_case(":END:")
 }
 
-fn is_property_drawer_start(line: &str) -> bool {
+pub(crate) fn is_property_drawer_start(line: &str) -> bool {
     line.trim().eq_ignore_ascii_case(":PROPERTIES:")
 }
 

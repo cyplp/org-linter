@@ -189,6 +189,7 @@ org-linter --stats ~/notes
 | ORG012 | Table columns must have uniform width with at least one space of padding  |    ✓    |
 | ORG013 | HTTP/HTTPS URLs must be wrapped in Org link markup                        |    ✓    |
 | ORG014 | `# noqa` comments must name known rules, and silence a violation of each  |    ✓    |
+| ORG015 | Blocks and drawers must be closed                                         |         |
 
 ### ORG003 and property values
 
@@ -242,6 +243,14 @@ org-linter --fix --fetch-titles notes.org
 This tells the hosts of these pages that you noted them, and also sends requests
 to the private addresses your notes may hold. The configuration file cannot
 enable it, since it may come with a project you have downloaded.
+
+### ORG015 and code starting with a star
+
+Org reads a block or a drawer without its end line as plain text, without a
+warning. A heading ends them too, even inside a source block: a line of code
+starting with `* ` cuts the block in two. ORG015 reports it; write `,* ` instead,
+as Emacs does with `C-c '`. Until then, `--fix` leaves the lines up to
+`#+END_SRC` untouched, since they are meant to be code.
 
 ### org-roam notes
 

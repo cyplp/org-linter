@@ -428,7 +428,11 @@ fn print_org_stats_table(counts: &HashMap<String, usize>, out: &mut impl Write) 
 fn print_rules(out: &mut impl Write) -> io::Result<()> {
     writeln!(out, "{:<8} Description", "ID")?;
     writeln!(out, "{}", "-".repeat(60))?;
-    for rule in all_rules(&RuleSettings::default(), Arc::new(OfflineTitleResolver)) {
+    let mut rules = all_rules(&RuleSettings::default(), Arc::new(OfflineTitleResolver));
+    // ORG014 comes last in the registry, since it audits the others.
+    rules.sort_by(|rule_a, rule_b| rule_a.id().cmp(rule_b.id()));
+
+    for rule in rules {
         writeln!(out, "{:<8} {}", rule.id(), rule.description())?;
     }
     Ok(())

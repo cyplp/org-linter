@@ -4,6 +4,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/). Before
 1.0.0, a minor version may break compatibility.
 
+## Unreleased
+
+### Added
+
+- ORG015 reports the blocks and drawers that are not closed, or that a heading
+  cuts, and the end lines that close nothing.
+
 ## [0.2.0] - 2026-12-22
 
 If you ran `--fix` with 0.1.0, look for links that start with `[[https:` or

@@ -117,6 +117,7 @@ mod single_top_heading;
 mod subtree_parent;
 mod table_format;
 mod trailing_spaces;
+mod unclosed_structure;
 
 pub use bare_url::{fixable_bare_urls, BareUrl, OfflineTitleResolver, TitleResolver, BARE_URL_ID};
 pub use file_ends_newline::FileEndsNewline;
@@ -132,6 +133,7 @@ pub use single_top_heading::SingleTopHeading;
 pub use subtree_parent::SubtreeParent;
 pub use table_format::TableFormat;
 pub use trailing_spaces::TrailingSpaces;
+pub use unclosed_structure::UnclosedStructure;
 
 /// Choices that change how rules behave, set from the command line and the
 /// configuration file.
@@ -193,6 +195,7 @@ fn text_rules(settings: &RuleSettings, resolver: Arc<dyn TitleResolver>) -> Vec<
             has_descriptive_links: settings.has_descriptive_links,
         }),
         Box::new(BareUrl::new(resolver)),
+        Box::new(UnclosedStructure),
     ]
 }
 

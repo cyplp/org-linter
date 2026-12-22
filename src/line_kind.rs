@@ -93,6 +93,7 @@ const NOQA_DIRECTIVE_PREFIXES: [&str; 2] = ["# noqa:", "# noqa-next-line:"];
 pub fn classify_lines(lines: &[String]) -> Vec<LineKind> {
     let mut kinds: Vec<Option<LineKind>> = vec![None; lines.len()];
     mark_verbatim_blocks(lines, &mut kinds);
+    let mut drawer_search_end = 0;
 
     for line_idx in 0..lines.len() {
         if kinds[line_idx].is_some() {
@@ -103,9 +104,17 @@ pub fn classify_lines(lines: &[String]) -> Vec<LineKind> {
         let previous_kind = line_idx
             .checked_sub(1)
             .and_then(|previous_idx| kinds[previous_idx]);
-        let drawer_end = is_drawer_start(line)
-            .then(|| find_drawer_end(lines, &kinds, line_idx + 1))
-            .flatten();
+        let drawer_end = if is_drawer_start(line) {
+            // Every search started before the line where one ended would end
+            // there too. Without this, a file of unclosed drawers would be
+            // read again from each of its lines.
+            if drawer_search_end <= line_idx {
+                drawer_search_end = find_drawer_search_end(lines, &kinds, line_idx + 1);
+            }
+            is_open_drawer_end(lines, &kinds, drawer_search_end).then_some(drawer_search_end)
+        } else {
+            None
+        };
 
         let kind = if let Some(level) = heading_level(line) {
             LineKind::Heading { level }
@@ -284,19 +293,30 @@ pub fn first_line_after_metadata(kinds: &[LineKind], heading_idx: usize) -> usiz
 }
 
 fn mark_verbatim_blocks(lines: &[String], kinds: &mut [Option<LineKind>]) {
+    // Once a name has no end line left, none of the following blocks of that
+    // name has one: looking for it again from each would be quadratic.
+    let mut unclosed_names: Vec<String> = vec![];
     let mut line_idx = 0;
-    while line_idx < lines.len() {
-        let block_end = verbatim_block_name(&lines[line_idx])
-            .and_then(|name| find_block_end(lines, line_idx + 1, &name));
 
-        match block_end {
+    while line_idx < lines.len() {
+        let name = verbatim_block_name(&lines[line_idx])
+            .filter(|block_name| !unclosed_names.contains(block_name));
+        let Some(name) = name else {
+            line_idx += 1;
+            continue;
+        };
+
+        match find_block_end(lines, line_idx + 1, &name) {
             Some(end_idx) => {
                 kinds[line_idx] = Some(LineKind::BlockBoundary);
                 kinds[line_idx + 1..end_idx].fill(Some(LineKind::InsideBlock));
                 kinds[end_idx] = Some(LineKind::BlockBoundary);
                 line_idx = end_idx + 1;
             }
-            None => line_idx += 1,
+            None => {
+                unclosed_names.push(name);
+                line_idx += 1;
+            }
         }
     }
 }
@@ -424,18 +444,23 @@ fn mark_node_properties(
     }
 }
 
-/// A drawer without `:END:` is not a drawer for Org. A heading ends the
-/// section, so a drawer cannot be closed past it, nor inside a block.
-fn find_drawer_end(lines: &[String], kinds: &[Option<LineKind>], from_idx: usize) -> Option<usize> {
-    for line_idx in from_idx..lines.len() {
-        if kinds[line_idx].is_some() || heading_level(&lines[line_idx]).is_some() {
-            return None;
-        }
-        if is_drawer_end(&lines[line_idx]) {
-            return Some(line_idx);
-        }
-    }
-    None
+/// Index of the line, from `from_idx`, that closes a drawer or that no drawer
+/// can go past: a heading, which ends the section, or a line whose kind is
+/// known, in a block or closing another drawer. `lines.len()` if there is none.
+fn find_drawer_search_end(lines: &[String], kinds: &[Option<LineKind>], from_idx: usize) -> usize {
+    (from_idx..lines.len())
+        .find(|&line_idx| {
+            kinds[line_idx].is_some()
+                || heading_level(&lines[line_idx]).is_some()
+                || is_drawer_end(&lines[line_idx])
+        })
+        .unwrap_or(lines.len())
+}
+
+/// Whether the line closes a drawer that no other `:END:` closed. A drawer
+/// without such a line is not a drawer for Org.
+fn is_open_drawer_end(lines: &[String], kinds: &[Option<LineKind>], line_idx: usize) -> bool {
+    line_idx < lines.len() && kinds[line_idx].is_none() && is_drawer_end(&lines[line_idx])
 }
 
 #[cfg(test)]
@@ -607,5 +632,48 @@ mod tests {
         let src =
             "text\n| a |\n| b |\n#+BEGIN_SRC\ncode\n#+END_SRC\n#+BEGIN_SRC\n#+END_SRC\nafter\n";
         assert_eq!(element_starts(&kinds(src)), vec![0, 1, 1, 3, 3, 3, 6, 6, 8]);
+    }
+
+    #[test]
+    fn blocks_after_an_unclosed_one_are_recognized() {
+        let content = "#+BEGIN_SRC\n#+BEGIN_EXAMPLE\n#+END_EXAMPLE\n#+BEGIN_SRC\n";
+        assert_eq!(
+            kinds(content),
+            vec![
+                LineKind::Directive,
+                LineKind::BlockBoundary,
+                LineKind::BlockBoundary,
+                LineKind::Directive,
+            ]
+        );
+    }
+
+    #[test]
+    fn drawer_after_unclosed_ones_is_recognized() {
+        let content = ":a:\n:b:\n* H\n:c:\n:d:\n:END:\n:e:\n";
+        assert_eq!(
+            kinds(content),
+            vec![
+                LineKind::Text,
+                LineKind::Text,
+                LineKind::Heading { level: 1 },
+                LineKind::DrawerStart,
+                LineKind::Text,
+                LineKind::DrawerEnd,
+                LineKind::Text,
+            ]
+        );
+    }
+
+    /// Reading the rest of the file from each line would take minutes.
+    #[test]
+    fn large_unclosed_structures_are_classified_in_linear_time() {
+        let line_count = 200_000;
+        let results =
+            [":drawer:\n", "#+BEGIN_SRC sh\n"].map(|line| kinds(&line.repeat(line_count)));
+        assert_eq!(
+            results,
+            [LineKind::Text, LineKind::Directive].map(|kind| vec![kind; line_count])
+        );
     }
 }

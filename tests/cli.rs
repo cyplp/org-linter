@@ -20,6 +20,11 @@ fn run_linter_in(dir: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
+/// `path` with the separators of the system, as found by walking a directory.
+fn native_path(path: &str) -> String {
+    path.replace('/', std::path::MAIN_SEPARATOR_STR)
+}
+
 const TWO_TOP_HEADINGS: &str = "* A\n\n* B\n";
 
 #[test]
@@ -163,12 +168,11 @@ fn excluded_paths_are_relative_to_the_discovered_config() {
     let from_root = run_linter_in(dir.path(), &["."]);
     let from_subdirectory = run_linter_in(&dir.path().join("notes"), &["."]);
 
+    let expected = [native_path("./notes/new.org"), native_path("./new.org")]
+        .map(|path| format!("{path}:1: [ORG002] Trailing whitespace\n"));
     assert_eq!(
         [stdout_of(&from_root), stdout_of(&from_subdirectory)],
-        [
-            "./notes/new.org:1: [ORG002] Trailing whitespace\n",
-            "./new.org:1: [ORG002] Trailing whitespace\n",
-        ]
+        expected
     );
 }
 
@@ -301,8 +305,11 @@ fn invalid_options_are_reported_without_org_files() {
     });
 
     let unknown_rule = "unknown rule ID(s): ORG05 (see --list-rules)\n";
+    // The system words this error, differently on Windows.
+    let not_found = fs::read(dir.path().join("missing.toml")).unwrap_err();
+    let missing_config = format!("missing.toml: cannot read configuration: {not_found}\n");
     let expected = [
-        "missing.toml: cannot read configuration: No such file or directory (os error 2)\n",
+        missing_config.as_str(),
         unknown_rule,
         unknown_rule,
         unknown_rule,
@@ -442,8 +449,10 @@ fn errors_prevail_over_violations() {
         (output.status.code(), stdout_of(&output)),
         (
             Some(2),
-            "./notes.org:2: [ORG007] Multiple top-level headings in the same document\n"
-                .to_string()
+            format!(
+                "{}:2: [ORG007] Multiple top-level headings in the same document\n",
+                native_path("./notes.org")
+            )
         )
     );
 }
@@ -594,7 +603,10 @@ fn fix_rewrites_files_found_in_directory() {
         fs::read_to_string(sub_dir.join("notes.org")).unwrap(),
         fs::read_to_string(sub_dir.join("notes.md")).unwrap(),
     );
-    assert_eq!(stdout_of(&output), "sub/notes.org: fixed 4 issue(s)\n");
+    assert_eq!(
+        stdout_of(&output),
+        format!("{}: fixed 4 issue(s)\n", native_path("sub/notes.org"))
+    );
     assert_eq!(
         contents,
         ("* A\n\ntext    1\n".to_string(), "trailing  \n".to_string())

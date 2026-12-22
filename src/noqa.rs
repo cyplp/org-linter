@@ -202,122 +202,120 @@ mod tests {
         src.lines().map(String::from).collect()
     }
 
+    /// Whether each of `targets`, a rule and a line, is disabled in `src`.
+    fn disabled<const COUNT: usize>(
+        src: &str,
+        targets: [(&str, Option<usize>); COUNT],
+    ) -> [bool; COUNT] {
+        let noqa_map = NoqaMap::from_lines(&lines(src));
+        targets.map(|(rule_id, line_no)| noqa_map.is_disabled(rule_id, line_no))
+    }
+
+    /// Whether `rule_id` is disabled on each line of `src`.
+    fn disabled_lines(src: &str, rule_id: &str) -> Vec<bool> {
+        let noqa_map = NoqaMap::from_lines(&lines(src));
+        (1..=src.lines().count())
+            .map(|line_no| noqa_map.is_disabled(rule_id, Some(line_no)))
+            .collect()
+    }
+
     #[test]
     fn no_noqa_no_suppression() {
-        let noqa_map = NoqaMap::from_lines(&lines("some text\nother text\n"));
-        assert!(!noqa_map.is_disabled("ORG001", Some(1)));
-        assert!(!noqa_map.is_disabled("ORG001", None));
+        let result = disabled("some text\n", [("ORG001", Some(1)), ("ORG001", None)]);
+        assert_eq!(result, [false, false]);
     }
 
     #[test]
     fn inline_disables_rule_for_line() {
-        let noqa_map = NoqaMap::from_lines(&lines("text  # noqa: ORG001\nother text\n"));
-        assert!(noqa_map.is_disabled("ORG001", Some(1)));
-        assert!(!noqa_map.is_disabled("ORG001", Some(2)));
+        let result = disabled_lines("text  # noqa: ORG001\nother text\n", "ORG001");
+        assert_eq!(result, [true, false]);
     }
 
     #[test]
     fn quoted_directive_is_not_a_directive() {
         let content = "Write =# noqa: ORG001, ORG002= here.\n=a= # noqa: ORG001\n";
-        let noqa_map = NoqaMap::from_lines(&lines(content));
-        let disabled = [1, 2].map(|line_no| noqa_map.is_disabled("ORG001", Some(line_no)));
-        assert_eq!(disabled, [false, true]);
+        assert_eq!(disabled_lines(content, "ORG001"), [false, true]);
     }
 
     #[test]
-    fn inline_does_not_affect_other_rules() {
-        let noqa_map = NoqaMap::from_lines(&lines("text  # noqa: ORG001\n"));
-        assert!(!noqa_map.is_disabled("ORG002", Some(1)));
-    }
+    fn directive_disables_only_the_rules_it_lists() {
+        let targets = [
+            ("ORG001", Some(1)),
+            ("ORG002", Some(1)),
+            ("ORG003", Some(1)),
+        ];
 
-    #[test]
-    fn multiple_rules_in_one_directive() {
-        let noqa_map = NoqaMap::from_lines(&lines("text  # noqa: ORG001, ORG002\n"));
-        assert!(noqa_map.is_disabled("ORG001", Some(1)));
-        assert!(noqa_map.is_disabled("ORG002", Some(1)));
-        assert!(!noqa_map.is_disabled("ORG003", Some(1)));
+        let results = ["text  # noqa: ORG001, ORG002\n", "# noqa: ORG001, ORG002\n"]
+            .map(|content| disabled(content, targets));
+
+        assert_eq!(results, [[true, true, false]; 2]);
     }
 
     #[test]
     fn file_level_disables_from_line() {
-        let noqa_map = NoqaMap::from_lines(&lines("line1\nline2\n# noqa: ORG001\nline4\n"));
-        assert!(!noqa_map.is_disabled("ORG001", Some(1)));
-        assert!(!noqa_map.is_disabled("ORG001", Some(2)));
-        assert!(noqa_map.is_disabled("ORG001", Some(3)));
-        assert!(noqa_map.is_disabled("ORG001", Some(4)));
+        let result = disabled_lines("line1\nline2\n# noqa: ORG001\nline4\n", "ORG001");
+        assert_eq!(result, [false, false, true, true]);
     }
 
     #[test]
-    fn file_level_does_not_affect_other_rules() {
-        let noqa_map = NoqaMap::from_lines(&lines("# noqa: ORG001\n"));
-        assert!(!noqa_map.is_disabled("ORG002", Some(1)));
-    }
+    fn only_file_level_directive_disables_file_level_violations() {
+        let results = [
+            "# noqa: ORG010\n",
+            "text  # noqa: ORG010\n",
+            "# noqa-next-line: ORG010\ntext\n",
+        ]
+        .map(|content| disabled(content, [("ORG010", None), ("ORG001", None)]));
 
-    #[test]
-    fn file_level_violation_suppressed() {
-        let noqa_map = NoqaMap::from_lines(&lines("# noqa: ORG010\n"));
-        assert!(noqa_map.is_disabled("ORG010", None));
-    }
-
-    #[test]
-    fn file_level_violation_not_suppressed_by_inline() {
-        let noqa_map = NoqaMap::from_lines(&lines("text  # noqa: ORG010\n"));
-        assert!(!noqa_map.is_disabled("ORG010", None));
+        assert_eq!(results, [[true, false], [false, false], [false, false]]);
     }
 
     #[test]
     fn next_line_directive_disables_following_line_only() {
-        let noqa_map = NoqaMap::from_lines(&lines("# noqa-next-line: ORG005\nlong\nother\n"));
-        let disabled = [1, 2, 3].map(|line_no| noqa_map.is_disabled("ORG005", Some(line_no)));
-        assert_eq!(disabled, [false, true, false]);
+        let content = "# noqa-next-line: ORG005\nlong\nother\n";
+        assert_eq!(disabled_lines(content, "ORG005"), [false, true, false]);
     }
 
     #[test]
     fn stacked_next_line_directives_target_same_line() {
-        let noqa_map = NoqaMap::from_lines(&lines(
-            "# noqa-next-line: ORG005\n# noqa-next-line: ORG002\ntext\n",
-        ));
-        let disabled = [("ORG005", 3), ("ORG002", 3), ("ORG005", 2)]
-            .map(|(rule_id, line_no)| noqa_map.is_disabled(rule_id, Some(line_no)));
-        assert_eq!(disabled, [true, true, false]);
+        let content = "# noqa-next-line: ORG005\n# noqa-next-line: ORG002\ntext\n";
+        let results = ["ORG005", "ORG002"].map(|rule_id| disabled_lines(content, rule_id));
+        assert_eq!(results, [[false, false, true]; 2]);
     }
 
     #[test]
     fn next_line_directive_covers_whole_table() {
-        let noqa_map = NoqaMap::from_lines(&lines("# noqa-next-line: ORG012\n|a|\n|b|\ntext\n"));
-        let disabled = [2, 3, 4].map(|line_no| noqa_map.is_disabled("ORG012", Some(line_no)));
-        assert_eq!(disabled, [true, true, false]);
+        let content = "# noqa-next-line: ORG012\n|a|\n|b|\ntext\n";
+        assert_eq!(
+            disabled_lines(content, "ORG012"),
+            [false, true, true, false]
+        );
     }
 
     #[test]
     fn next_line_directive_covers_whole_block() {
         let content = "# noqa-next-line: ORG005\n#+BEGIN_SRC\ncode\n#+END_SRC\ntext\n";
-        let noqa_map = NoqaMap::from_lines(&lines(content));
-        let disabled = [2, 3, 4, 5].map(|line_no| noqa_map.is_disabled("ORG005", Some(line_no)));
-        assert_eq!(disabled, [true, true, true, false]);
+        assert_eq!(
+            disabled_lines(content, "ORG005"),
+            [false, true, true, true, false]
+        );
     }
 
     #[test]
     fn next_line_directive_covers_heading_metadata() {
         let content =
             "# noqa-next-line: ORG002\n* H\nSCHEDULED: x\n:PROPERTIES:\n:ID: 1\n:END:\ntext\n";
-        let noqa_map = NoqaMap::from_lines(&lines(content));
-        let disabled =
-            [2, 3, 4, 5, 6, 7].map(|line_no| noqa_map.is_disabled("ORG002", Some(line_no)));
-        assert_eq!(disabled, [true, true, true, true, true, false]);
+        assert_eq!(
+            disabled_lines(content, "ORG002"),
+            [false, true, true, true, true, true, false]
+        );
     }
 
     #[test]
     fn next_line_directive_inside_drawer_covers_next_line_only() {
         let content = ":LOGBOOK:\n# noqa-next-line: ORG005\n- long\n- other\n:END:\n";
-        let noqa_map = NoqaMap::from_lines(&lines(content));
-        let disabled = [3, 4].map(|line_no| noqa_map.is_disabled("ORG005", Some(line_no)));
-        assert_eq!(disabled, [true, false]);
-    }
-
-    #[test]
-    fn next_line_directive_is_not_file_level() {
-        let noqa_map = NoqaMap::from_lines(&lines("# noqa-next-line: ORG010\ntext\n"));
-        assert!(!noqa_map.is_disabled("ORG010", None));
+        assert_eq!(
+            disabled_lines(content, "ORG005"),
+            [false, false, true, false, false]
+        );
     }
 }

@@ -724,17 +724,28 @@ mod tests {
     }
 
     #[test]
-    fn multi_table_file() {
-        let mut document = doc("| a | b |\n| c | d |\n\n| x | y |\n| z | w |\n");
-        let count = TableFormat::default().fix(&mut document, &NoqaMap::default());
-        assert_eq!(count, 0); // already canonical
-        let document2 = doc("|a|b|\n|c|d|\n\nnot a table\n|x|y|\n");
+    fn violations_of_every_table_are_reported() {
+        let document = doc("|a|b|\n|c|d|\n\nnot a table\n|x|y|\n");
         let expected = vec![
             Violation::new("ORG012", 1, "Column 1 cell missing surrounding spaces"),
             Violation::new("ORG012", 2, "Column 1 cell missing surrounding spaces"),
             Violation::new("ORG012", 5, "Column 1 cell missing surrounding spaces"),
         ];
-        assert_eq!(TableFormat::default().check(&document2), expected);
+        assert_eq!(TableFormat::default().check(&document), expected);
+    }
+
+    #[test]
+    fn tables_are_aligned_separately() {
+        let content = "| a | b |\n| c | d |\n\n| xx | y |\n| z  | w |\n";
+        let mut document = doc(content);
+
+        let violations = TableFormat::default().check(&document);
+        let fix_count = TableFormat::default().fix(&mut document, &NoqaMap::default());
+
+        assert_eq!(
+            (violations, fix_count, document.content()),
+            (vec![], 0, content.to_string())
+        );
     }
 
     #[test]
@@ -791,10 +802,15 @@ mod tests {
     }
 
     #[test]
-    fn fix_returns_line_count() {
-        let mut document = doc("|a|\n|b|\n|c|\n");
-        let count = TableFormat::default().fix(&mut document, &NoqaMap::default());
-        assert_eq!(count, 3);
+    fn fix_counts_changed_lines() {
+        let mut document = doc("|a|\n| b |\n|c|\n");
+
+        let fix_count = TableFormat::default().fix(&mut document, &NoqaMap::default());
+
+        assert_eq!(
+            (fix_count, document.content()),
+            (2, "| a |\n| b |\n| c |\n".to_string())
+        );
     }
 
     #[test]

@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
 - ORG024 reports the statistics cookies, `[1/3]` or `[33%]`, that are out of date.
   `--fix` updates them.
 - ORG025 reports the source blocks without language.
+- ORG026 reports the headings without title, such as `* TODO :home:`.
 
 ### Changed
 

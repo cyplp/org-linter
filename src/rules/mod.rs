@@ -107,6 +107,7 @@ fn fix_once(fixables: &[&dyn Fixable], doc: &mut Document) -> usize {
 
 mod bare_url;
 mod duplicate_identifiers;
+mod empty_headings;
 mod file_ends_newline;
 mod file_links;
 mod first_line_heading;
@@ -133,6 +134,7 @@ mod unclosed_structure;
 
 pub use bare_url::{fixable_bare_urls, BareUrl, OfflineTitleResolver, TitleResolver, BARE_URL_ID};
 pub use duplicate_identifiers::DuplicateIdentifiers;
+pub use empty_headings::EmptyHeadings;
 pub use file_ends_newline::FileEndsNewline;
 pub use file_links::{FileLinks, FileLocator, UnknownFiles};
 pub use first_line_heading::FirstLineHeading;
@@ -244,6 +246,7 @@ fn text_rules(settings: &RuleSettings, ports: RulePorts) -> Vec<Box<dyn Rule>> {
         Box::new(Footnotes),
         Box::new(StatisticsCookies),
         Box::new(SourceBlockLanguage),
+        Box::new(EmptyHeadings),
     ]
 }
 

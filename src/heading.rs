@@ -127,15 +127,8 @@ pub(crate) fn can_be_todo_keyword(word: &str) -> bool {
 /// assert_eq!(heading_title(line, &keywords), "Buy bread");
 /// ```
 pub fn heading_title(line: &str, keywords: &TodoKeywords) -> String {
-    let mut rest = line.trim_start_matches('*').trim();
-
-    if let Some(after_keyword) = strip_first_word(rest, |word| keywords.contains(word)) {
-        rest = after_keyword;
-    }
-    if let Some(after_priority) = strip_first_word(rest, is_priority) {
-        rest = after_priority;
-    }
-    // Alone, it is the title.
+    let mut rest = after_keyword_and_priority(line, keywords);
+    // Alone, it is the title for the links.
     let after_comment = strip_first_word(rest, |word| word == COMMENT_KEYWORD);
     if let Some(after_comment) = after_comment.filter(|title| !title.is_empty()) {
         rest = after_comment;
@@ -145,6 +138,30 @@ pub fn heading_title(line: &str, keywords: &TodoKeywords) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Whether a heading line has a title, besides what may be around it: TODO
+/// keyword, priority, `COMMENT`, tags and statistics cookies.
+///
+/// ```
+/// use org_linter::heading::{has_title, TodoKeywords};
+///
+/// let keywords = TodoKeywords::of_lines(&[], &[]);
+/// let answers = ["* TODO Buy bread", "* TODO [#A] :home:"].map(|line| has_title(line, &keywords));
+///
+/// assert_eq!(answers, [true, false]);
+/// ```
+pub fn has_title(line: &str, keywords: &TodoKeywords) -> bool {
+    let rest = after_keyword_and_priority(line, keywords);
+    let title = strip_first_word(rest, |word| word == COMMENT_KEYWORD).unwrap_or(rest);
+    !without_cookies(without_tags(title)).trim().is_empty()
+}
+
+fn after_keyword_and_priority<'line>(line: &'line str, keywords: &TodoKeywords) -> &'line str {
+    let content = line.trim_start_matches('*').trim();
+    let after_keyword =
+        strip_first_word(content, |word| keywords.contains(word)).unwrap_or(content);
+    strip_first_word(after_keyword, is_priority).unwrap_or(after_keyword)
 }
 
 /// What follows the first word of `text`, if it `is_expected`.

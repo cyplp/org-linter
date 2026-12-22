@@ -200,6 +200,7 @@ org-linter --stats ~/notes
 | ORG023 | Each footnote must have a definition and a reference                      |         |
 | ORG024 | Statistics cookies must match the tasks or checkboxes they count          |    ✓    |
 | ORG025 | Source blocks must name their language                                    |         |
+| ORG026 | Headings must have a title                                                |         |
 
 ### ORG003 and property values
 

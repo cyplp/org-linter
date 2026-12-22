@@ -110,6 +110,11 @@ fn inline_directive_start(line: &str, kind: LineKind) -> Option<usize> {
     None
 }
 
+/// The line without the `# noqa:` that may end it.
+pub(crate) fn without_inline_directive(line: &str, kind: LineKind) -> &str {
+    inline_directive_start(line, kind).map_or(line, |start| &line[..start])
+}
+
 #[derive(Default)]
 pub struct NoqaMap {
     inline: HashMap<usize, HashSet<String>>,

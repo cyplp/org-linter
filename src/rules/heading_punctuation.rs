@@ -2,6 +2,7 @@ use super::Rule;
 use crate::{
     document::Document,
     heading::{heading_title, TodoKeywords},
+    noqa::without_inline_directive,
     violation::Violation,
 };
 
@@ -42,7 +43,8 @@ impl Rule for HeadingPunctuation {
             .enumerate()
             .filter(|&(line_idx, _)| kinds[line_idx].heading_level().is_some())
             .filter_map(|(line_idx, line)| {
-                let ending = reported_ending(&heading_title(line, &keywords))?;
+                let heading = without_inline_directive(line, kinds[line_idx]);
+                let ending = reported_ending(&heading_title(heading, &keywords))?;
                 let message = format!("Heading ends with punctuation: {ending}");
                 Some(Violation::new(self.id(), line_idx + 1, message))
             })
@@ -69,15 +71,17 @@ mod tests {
             "** TODO [#A] Utilisation :  :work:\n",
             "** Shopping: [1/2]\n",
             "* 安装。\n",
+            "* Usage. # noqa: ORG030\n",
         );
 
-        let expected = [(1, '.'), (2, ':'), (3, ':'), (4, '。')].map(|(line_no, ending)| {
-            Violation::new(
-                "ORG030",
-                line_no,
-                format!("Heading ends with punctuation: {ending}"),
-            )
-        });
+        let expected =
+            [(1, '.'), (2, ':'), (3, ':'), (4, '。'), (5, '.')].map(|(line_no, ending)| {
+                Violation::new(
+                    "ORG030",
+                    line_no,
+                    format!("Heading ends with punctuation: {ending}"),
+                )
+            });
         assert_eq!(violations(content), expected);
     }
 

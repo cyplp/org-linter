@@ -123,6 +123,7 @@ mod noqa_usage;
 mod planning_position;
 mod property_drawer_position;
 mod single_top_heading;
+mod source_block_language;
 mod statistics_cookies;
 mod subtree_parent;
 mod table_format;
@@ -148,6 +149,7 @@ pub use noqa_usage::{NoqaUsage, NOQA_USAGE_ID};
 pub use planning_position::PlanningPosition;
 pub use property_drawer_position::PropertyDrawerPosition;
 pub use single_top_heading::SingleTopHeading;
+pub use source_block_language::SourceBlockLanguage;
 pub use statistics_cookies::StatisticsCookies;
 pub use subtree_parent::SubtreeParent;
 pub use table_format::TableFormat;
@@ -241,6 +243,7 @@ fn text_rules(settings: &RuleSettings, ports: RulePorts) -> Vec<Box<dyn Rule>> {
         Box::new(FileLinks::new(ports.file_locator)),
         Box::new(Footnotes),
         Box::new(StatisticsCookies),
+        Box::new(SourceBlockLanguage),
     ]
 }
 

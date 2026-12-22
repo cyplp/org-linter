@@ -199,6 +199,7 @@ org-linter --stats ~/notes
 | ORG022 | Links to files must lead to an existing one                               |         |
 | ORG023 | Each footnote must have a definition and a reference                      |         |
 | ORG024 | Statistics cookies must match the tasks or checkboxes they count          |    ✓    |
+| ORG025 | Source blocks must name their language                                    |         |
 
 ### ORG003 and property values
 

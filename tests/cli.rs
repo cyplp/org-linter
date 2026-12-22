@@ -748,7 +748,7 @@ fn list_rules_shows_every_rule() {
         .skip(2)
         .map(|line| line.split_whitespace().next().unwrap().to_string())
         .collect();
-    let expected: Vec<String> = (1..=24).map(|number| format!("ORG{number:03}")).collect();
+    let expected: Vec<String> = (1..=25).map(|number| format!("ORG{number:03}")).collect();
     assert_eq!(rule_ids, expected);
 }
 

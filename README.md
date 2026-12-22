@@ -6,6 +6,8 @@ A [markdownlint](https://github.com/DavidAnson/markdownlint)-style linter for
 It checks `.org` files against a set of style rules, can automatically fix
 the trivial ones, and lets you silence rules locally with `# noqa` comments.
 
+The [changelog](CHANGELOG.md) lists what changes between versions.
+
 ## Installation
 
 Requires Rust 1.88 or later.

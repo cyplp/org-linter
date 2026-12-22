@@ -1,0 +1,77 @@
+# Changelog
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/). Before
+1.0.0, a minor version may break compatibility.
+
+## 0.2.0 - Unreleased
+
+If you ran `--fix` with 0.1.0, look for links that start with `[[https:` or
+`[[http:` without the two slashes, and put them back: ORG013 removed them.
+
+### Changed
+
+These changes may break scripts, or a CI job that used to pass:
+
+- Violations go to stdout instead of stderr, sorted by line, in the GNU error
+  format: `notes.org:3: [ORG002] Trailing whitespace`. Those of the whole file
+  point to line 1.
+- The exit status is `2` for errors: unknown rule ID, path that does not exist,
+  file that cannot be read or written. 0.1.0 returned `0` or `1`.
+- `--fix` reports the violations that remain, and exits with status `1` if there
+  are any.
+- A file named on the command line is linted whatever its extension.
+- `--add-noqa` writes `# noqa-next-line:` comments above the text instead of
+  `# noqa:` at the end of lines, which Org exports as text. It skips violations
+  that are already silenced. The `# noqa:` comments of 0.1.0 still work.
+- ORG003 replaces a tab by spaces up to the next tab stop, every 8 columns,
+  instead of 4 spaces.
+- ORG005 measures links by their description, and accepts a line whose excess
+  has no space, such as a long URL.
+- ORG011 only reports headings without any parent. Skipped levels are left to
+  ORG001.
+- ORG012 aligns tables like Emacs: numbers to the right, wide characters on two
+  columns, links by their description.
+- Rust 1.88 or later is required.
+- Library: most of the public API changed.
+
+### Added
+
+- ORG014 reports the `# noqa` comments that name an unknown rule, or that silence
+  nothing. `--fix` removes the latter.
+- Configuration file `.org-linter.toml`, and `--config` to use another one: ignored
+  rules, excluded paths and rule settings.
+- `--ignore` to skip rules.
+- `--no-network` to fix bare URLs without fetching the titles of their pages.
+- `# noqa-next-line:` comments, which cover a whole table, block or drawer.
+
+### Fixed
+
+- `--fix` leaves the content of source, example and other verbatim blocks
+  untouched: it used to replace the tabs of Makefiles, for instance. ORG005 is the
+  only rule that still checks the lines of blocks.
+- `--fix` keeps Windows line endings and the byte order mark.
+- `--fix` writes files atomically: an interrupted run does not truncate them.
+- `--fix` applied to a file silenced by `# noqa` no longer mixes up its lines.
+- One run of `--fix` is enough, even when a fix makes another one necessary.
+- ORG003 leaves the values of properties as written.
+- ORG006 accepts planning lines and drawers right after a heading.
+- ORG008 accepts comments and the property drawer of org-roam notes at the start
+  of the file.
+- ORG012 keeps the indentation of tables, and accepts cells that start with a
+  dash.
+- ORG013 keeps the `//` of the URLs it links, and leaves out the punctuation that
+  follows them.
+- ORG013 ignores URLs in inline code, angle links, keywords and property values.
+- ORG013 decodes every HTML entity of page titles, and removes the brackets that
+  would break the link.
+- Directories that cannot be read are reported instead of being skipped, and
+  Emacs lock files (`.#notes.org`) are ignored.
+- A file reached several ways is linted once.
+- No more crash when the output is closed early, as with `org-linter . | head`.
+
+## [0.1.0] - 2026-12-20
+
+First release.
+
+[0.1.0]: https://crates.io/crates/org-linter/0.1.0

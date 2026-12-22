@@ -117,9 +117,13 @@ org-linter ~/notes
 ```
 
 ```text
-/home/me/notes/todo.org:12 [ORG002] Trailing whitespace
-/home/me/notes/todo.org:40 [ORG005] Line is 134 characters (max 120)
+/home/me/notes/todo.org:12: [ORG002] Trailing whitespace
+/home/me/notes/todo.org:40: [ORG005] Line is 134 characters (max 120)
 ```
+
+This is the GNU error format: with `M-x compile` in Emacs, each violation is a
+link to its line. A violation of the whole file, such as ORG010, points to
+line 1.
 
 Use it in CI or a pre-commit hook:
 

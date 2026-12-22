@@ -13,6 +13,7 @@ use org_linter::{
     output::QuietWhenClosed,
     rules::{all_rules, OfflineTitleResolver, RuleSettings, TitleResolver},
     title_resolver::{HttpTitleResolver, DEFAULT_TITLE_TIMEOUT},
+    violation::Violation,
     walker::collect_org_files,
 };
 
@@ -246,6 +247,17 @@ fn title_resolver(cli: &Cli, config: &Config) -> Arc<dyn TitleResolver> {
     Arc::new(HttpTitleResolver::new(timeout))
 }
 
+/// A violation in the GNU error format, which editors recognize: Emacs makes
+/// it a link to the line in `M-x compile`. That format requires a line, so a
+/// violation of the whole file points to the first one.
+fn format_violation(path: &str, violation: &Violation) -> String {
+    let line_no = violation.line.unwrap_or(1);
+    format!(
+        "{path}:{line_no}: [{}] {}",
+        violation.rule, violation.message
+    )
+}
+
 fn run_check(
     files: &[PathBuf],
     options: &LintOptions,
@@ -255,7 +267,10 @@ fn run_check(
     for path in files {
         match check_file(path, options) {
             Ok(result) => {
-                result.print(out)?;
+                for violation in &result.violations {
+                    writeln!(out, "{}", format_violation(&result.path, violation))?;
+                }
+
                 if !result.is_clean() {
                     status.has_violations = true;
                 }

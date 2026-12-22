@@ -161,7 +161,7 @@ fn config_file_sets_rule_parameters() {
 
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
-        "notes.org:3 [ORG005] Line is 11 characters (max 10)\n"
+        "notes.org:3: [ORG005] Line is 11 characters (max 10)\n"
     );
 }
 
@@ -204,7 +204,7 @@ fn violations_go_to_stdout() {
     assert_eq!(
         streams,
         (
-            "notes.org:3 [ORG002] Trailing whitespace\n".to_string(),
+            "notes.org:3: [ORG002] Trailing whitespace\n".to_string(),
             String::new()
         )
     );
@@ -300,8 +300,8 @@ fn check_reports_violations_and_fails() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         stdout_of(&output),
-        "notes.org:1 [ORG008] First content line should be a heading or #+TITLE\n\
-         notes.org:2 [ORG006] Heading should be preceded by a blank line\n"
+        "notes.org:1: [ORG008] First content line should be a heading or #+TITLE\n\
+         notes.org:2: [ORG006] Heading should be preceded by a blank line\n"
     );
 }
 
@@ -374,7 +374,8 @@ fn errors_prevail_over_violations() {
         (output.status.code(), stdout_of(&output)),
         (
             Some(2),
-            "./notes.org:2 [ORG007] Multiple top-level headings in the same document\n".to_string()
+            "./notes.org:2: [ORG007] Multiple top-level headings in the same document\n"
+                .to_string()
         )
     );
 }
@@ -462,7 +463,7 @@ fn unreadable_directory_fails_check() {
 }
 
 #[test]
-fn file_level_violation_has_no_line_number() {
+fn file_level_violation_points_to_the_first_line() {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("notes.org"), "* A").unwrap();
 
@@ -470,7 +471,7 @@ fn file_level_violation_has_no_line_number() {
 
     assert_eq!(
         stdout_of(&output),
-        "notes.org [ORG009] File does not end with a newline\n"
+        "notes.org:1: [ORG009] File does not end with a newline\n"
     );
 }
 
@@ -484,7 +485,7 @@ fn report_without_check_succeeds_despite_violations() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         stdout_of(&output),
-        "notes.org:2 [ORG007] Multiple top-level headings in the same document\n"
+        "notes.org:2: [ORG007] Multiple top-level headings in the same document\n"
     );
 }
 

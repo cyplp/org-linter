@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::io::{self, Write};
+use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -119,25 +119,6 @@ pub struct LintResult {
 impl LintResult {
     pub fn is_clean(&self) -> bool {
         self.violations.is_empty()
-    }
-
-    /// Write one line per violation to `out`.
-    pub fn print(&self, out: &mut impl Write) -> io::Result<()> {
-        for violation in &self.violations {
-            match violation.line {
-                Some(line_no) => writeln!(
-                    out,
-                    "{}:{} [{}] {}",
-                    self.path, line_no, violation.rule, violation.message
-                )?,
-                None => writeln!(
-                    out,
-                    "{} [{}] {}",
-                    self.path, violation.rule, violation.message
-                )?,
-            }
-        }
-        Ok(())
     }
 }
 

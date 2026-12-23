@@ -4,7 +4,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/). Before
 1.0.0, a minor version may break compatibility.
 
-## Unreleased
+## [0.3.0] - 2026-12-23
 
 ### Added
 
@@ -140,5 +140,6 @@ These changes may break scripts, or a CI job that used to pass:
 
 First release.
 
+[0.3.0]: https://crates.io/crates/org-linter/0.3.0
 [0.2.0]: https://crates.io/crates/org-linter/0.2.0
 [0.1.0]: https://crates.io/crates/org-linter/0.1.0

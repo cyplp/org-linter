@@ -51,25 +51,26 @@ behind them.
 | *(none)*             | Report violations                                                 |
 | `--check`            | Report violations and exit with status `1` if any are found       |
 | `--fix`              | Fix violations in place, then report like `--check` what remains  |
+| `--diff`             | Show what `--fix` would change, without changing it               |
 | `--add-noqa`         | Add `# noqa` comments that silence the violations                 |
 | `--stats`            | Print an Org table of violation counts per rule                   |
 | `--select <IDS>`     | Only process these rule IDs, comma-separated                      |
 | `--ignore <IDS>`     | Never process these rule IDs, comma-separated                     |
 | `--config <PATH>`    | Use this configuration file (see [Configuration](#configuration)) |
 | `--list-rules`       | List every rule, and tell which are disabled by default           |
-| `--fetch-titles`     | With `--fix`, describe bare URLs by the title of their page       |
+| `--fetch-titles`     | With `--fix` or `--diff`, describe bare URLs by their page title  |
 | `-h`, `--help`       | Print help                                                        |
 | `-V`, `--version`    | Print version                                                     |
 
-`--check`, `--fix`, `--add-noqa` and `--stats` are mutually exclusive.
+`--check`, `--fix`, `--diff`, `--add-noqa` and `--stats` are mutually exclusive.
 
 ### Exit status
 
-| Status | Meaning                                                       |
-|--------|---------------------------------------------------------------|
-| `0`    | Success, or violations reported without `--check` or `--fix`  |
-| `1`    | `--check` found violations, or `--fix` could not fix them all |
-| `2`    | Error, reported on stderr                                     |
+| Status | Meaning                                                                                  |
+|--------|------------------------------------------------------------------------------------------|
+| `0`    | Success, or violations reported without `--check` or `--fix`                             |
+| `1`    | `--check` found violations, `--fix` could not fix them all, or `--diff` has some to fix  |
+| `2`    | Error, reported on stderr                                                                |
 
 An invalid option or configuration, or a path that does not exist, stops
 org-linter before it reads any file. A file or directory that cannot be
@@ -156,6 +157,33 @@ decision, such as ORG005, are left to you:
 
 ```bash
 org-linter --fix docs/
+```
+
+See what `--fix` would change, without touching the files. Violations that it
+cannot fix are not shown: use `--check` for them.
+
+```bash
+org-linter --diff notes.org
+```
+
+```diff
+--- notes.org
++++ notes.org
+@@ -1,3 +1,3 @@
+ * Tasks
+ ** TODO Call Ann
+-DEADLINE: <2026-12-24 Mon>
++DEADLINE: <2026-12-24 Thu>
+```
+
+The output is a patch. Save it, remove the hunks you do not want (from one `@@`
+line to the next), then apply the others from the same directory. It must
+contain the notes: `patch` refuses absolute paths, those with `..`, and files
+that are symbolic links.
+
+```bash
+org-linter --diff docs/ > fixes.patch
+patch -p0 < fixes.patch
 ```
 
 Fix trailing spaces and tabs only:
@@ -459,6 +487,7 @@ cp /tmp/agenda.org agenda.fixed
 - `src/timestamp.rs`: finds what is wrong with the timestamps of a line.
 - `src/title_resolver.rs`: fetches page titles over HTTP. Only `main.rs` knows
   it: rules get it through the `TitleResolver` trait.
+- `src/unified_diff.rs`: shows the changes between two versions of a file.
 - `src/violation.rs`: a problem found by a rule, with its line.
 - `src/rules/`: one module per rule, each with its own tests.
 

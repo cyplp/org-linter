@@ -10,7 +10,9 @@ use std::time::Duration;
 use org_linter::{
     config::{discover, Config, ConfigError},
     exclusion::ExcludedPaths,
-    linter::{add_noqa_to_file, check_file, fix_file, prefetch_titles, FileError, LintOptions},
+    linter::{
+        add_noqa_to_file, check_file, diff_file, fix_file, prefetch_titles, FileError, LintOptions,
+    },
     note_index::NoteIndex,
     output::QuietWhenClosed,
     rules::{
@@ -22,7 +24,8 @@ use org_linter::{
     walker::{collect_link_targets, collect_org_files},
 };
 
-/// Exit status when `--check` finds violations, or `--fix` leaves some.
+/// Exit status when `--check` finds violations, `--fix` leaves some, or `--diff`
+/// shows how to fix some.
 const VIOLATIONS_EXIT_CODE: i32 = 1;
 
 /// Exit status when the command cannot do all that was asked (invalid
@@ -86,19 +89,24 @@ struct Cli {
     paths: Vec<PathBuf>,
 
     /// Check files and exit with error if violations are found
-    #[arg(long, conflicts_with_all = ["fix", "add_noqa", "stats"])]
+    #[arg(long, conflicts_with_all = ["fix", "diff", "add_noqa", "stats"])]
     check: bool,
 
     /// Fix auto-fixable violations in place, and exit with error if others remain
-    #[arg(long, conflicts_with_all = ["check", "add_noqa", "stats"])]
+    #[arg(long, group = "fixes", conflicts_with_all = ["check", "add_noqa", "stats"])]
     fix: bool,
 
+    /// Show what --fix would change, without changing it, and exit with error
+    /// if there is something to fix
+    #[arg(long, group = "fixes", conflicts_with_all = ["check", "add_noqa", "stats"])]
+    diff: bool,
+
     /// Add # noqa comments that silence the violations of the selected rules
-    #[arg(long, conflicts_with_all = ["check", "fix", "stats"])]
+    #[arg(long, conflicts_with_all = ["check", "fix", "diff", "stats"])]
     add_noqa: bool,
 
     /// Print an org-mode table of violation counts per rule
-    #[arg(long, conflicts_with_all = ["check", "fix", "add_noqa"])]
+    #[arg(long, conflicts_with_all = ["check", "fix", "diff", "add_noqa"])]
     stats: bool,
 
     /// Only process these rule IDs, comma-separated (default: those enabled by default or by the config)
@@ -117,9 +125,9 @@ struct Cli {
     #[arg(long)]
     list_rules: bool,
 
-    /// With --fix, describe the links made from bare URLs (ORG013) by the title
-    /// of their page, fetched over the network, instead of their domain
-    #[arg(long, requires = "fix")]
+    /// With --fix or --diff, describe the links made from bare URLs (ORG013) by the
+    /// title of their page, fetched over the network, instead of their domain
+    #[arg(long, requires = "fixes")]
     fetch_titles: bool,
 }
 
@@ -183,7 +191,7 @@ fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
         return Ok(ERROR_EXIT_CODE);
     }
 
-    if cli.fix {
+    if cli.fix || cli.diff {
         let unfixable_ids = options.selected_unfixable_rule_ids();
         if !unfixable_ids.is_empty() {
             print_stderr!(
@@ -193,7 +201,7 @@ fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
         }
     }
 
-    let must_fail_on_violations = cli.check || cli.fix;
+    let must_fail_on_violations = cli.check || cli.fix || cli.diff;
     let mut status = RunStatus::default();
     let files = collect_files(&cli.paths, &excluded, &mut status);
 
@@ -202,14 +210,20 @@ fn run(cli: &Cli, out: &mut impl Write) -> io::Result<i32> {
         return Ok(status.exit_code(must_fail_on_violations));
     }
 
+    if cli.fetch_titles {
+        prefetch_titles(&files, &options);
+    }
+
+    // Before the IDs are read, as for `--fix`: both must make the same fixes.
+    if cli.diff {
+        run_diff(&files, &options, out, &mut status)?;
+        return Ok(status.exit_code(must_fail_on_violations));
+    }
+
     // Files are all fixed before the IDs are read, and only then reported:
     // fixing a file moves the IDs that the violations of another tell about.
     let mut fix_results = vec![];
     if cli.fix {
-        if cli.fetch_titles {
-            prefetch_titles(&files, &options);
-        }
-
         fix_results = files.iter().map(|path| fix_file(path, &options)).collect();
     }
     options.note_index = Arc::new(note_index(&cli.paths, &files, &options));
@@ -387,6 +401,25 @@ fn report_fixes(
                 }
 
                 report_violations(path, options, out, status)?;
+            }
+            Err(err) => status.report_file_error(path, &err),
+        }
+    }
+    Ok(())
+}
+
+/// Only the changes go to stdout, for the output to be a patch.
+fn run_diff(
+    files: &[PathBuf],
+    options: &LintOptions,
+    out: &mut impl Write,
+    status: &mut RunStatus,
+) -> io::Result<()> {
+    for path in files {
+        match diff_file(path, options) {
+            Ok(patch) => {
+                write!(out, "{patch}")?;
+                status.has_violations |= !patch.is_empty();
             }
             Err(err) => status.report_file_error(path, &err),
         }

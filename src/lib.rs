@@ -39,5 +39,6 @@ pub mod rules;
 pub mod statistics;
 pub mod timestamp;
 pub mod title_resolver;
+pub mod unified_diff;
 pub mod violation;
 pub mod walker;

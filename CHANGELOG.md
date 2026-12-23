@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/). Before
   default.
 - ORG031 reports the `[[id:...]]` links that lead to no note, when a directory is
   linted. Disabled by default.
+- `--diff` shows what `--fix` would change as a patch, without changing any file, and
+  exits with status `1` if there is something to fix.
 
 ### Changed
 

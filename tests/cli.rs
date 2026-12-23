@@ -200,10 +200,12 @@ fn fix_bare_url(url: &str, options: &[&str]) -> String {
 }
 
 #[test]
-fn fetch_titles_requires_fix() {
+fn fetch_titles_requires_fix_or_diff() {
     let output = run_linter(&["--fetch-titles", "notes.org"]);
 
-    assert_eq!(output.status.code(), Some(2));
+    // A missing file has the same status.
+    let is_requirement = stderr_of(&output).contains("<--fix|--diff>");
+    assert_eq!((output.status.code(), is_requirement), (Some(2), true));
 }
 
 #[test]
@@ -440,16 +442,21 @@ fn fix_warns_about_unfixable_selected_rules() {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("notes.org"), "* H\n").unwrap();
 
-    let output = run_linter_in(
-        dir.path(),
-        &["--fix", "--select", "ORG002,ORG005", "notes.org"],
-    );
+    for mode in ["--fix", "--diff"] {
+        let output = run_linter_in(
+            dir.path(),
+            &[mode, "--select", "ORG002,ORG005", "notes.org"],
+        );
 
-    assert_eq!(output.status.code(), Some(0));
-    assert_eq!(
-        String::from_utf8(output.stderr).unwrap(),
-        "warning: cannot fix automatically: ORG005\n"
-    );
+        assert_eq!(
+            (output.status.code(), stderr_of(&output)),
+            (
+                Some(0),
+                "warning: cannot fix automatically: ORG005\n".to_string()
+            ),
+            "{mode}"
+        );
+    }
 }
 
 #[test]
@@ -939,7 +946,119 @@ fn list_rules_shows_every_rule() {
 
 #[test]
 fn modes_are_mutually_exclusive() {
-    let output = run_linter(&["--check", "--fix", "notes.org"]);
+    let modes = ["--check", "--fix", "--diff", "--add-noqa", "--stats"];
 
-    assert_eq!(output.status.code(), Some(2));
+    for (mode_idx, mode) in modes.iter().enumerate() {
+        for other_mode in &modes[mode_idx + 1..] {
+            let output = run_linter(&[mode, other_mode, "notes.org"]);
+
+            let is_conflict = stderr_of(&output).contains("cannot be used with");
+            assert_eq!(
+                (output.status.code(), is_conflict),
+                (Some(2), true),
+                "{mode} {other_mode}"
+            );
+        }
+    }
+}
+
+#[test]
+fn diff_shows_the_fixes_without_applying_them() {
+    let dir = TempDir::new().unwrap();
+    let contents = ["* A  \n\ntext\n** B\n", "* Clean\n", "* C\n\n|a|b|\n"];
+    let paths = ["a.org", "clean.org", "my notes.org"].map(|name| dir.path().join(name));
+    for (path, content) in paths.iter().zip(contents) {
+        fs::write(path, content).unwrap();
+    }
+
+    let output = run_linter_in(
+        dir.path(),
+        &["--diff", "a.org", "my notes.org", "clean.org"],
+    );
+
+    // The heading of ORG006, which has no fix, is not told about: it would not
+    // be part of a patch.
+    let expected = "--- a.org\n+++ a.org\n\
+                    @@ -1,4 +1,4 @@\n-* A  \n+* A\n \n text\n ** B\n\
+                    --- my notes.org\t\n+++ my notes.org\t\n\
+                    @@ -1,3 +1,3 @@\n * C\n \n-|a|b|\n+| a | b |\n";
+    assert_eq!(
+        (
+            output.status.code(),
+            stdout_of(&output),
+            stderr_of(&output),
+            paths.map(|path| fs::read_to_string(path).unwrap())
+        ),
+        (
+            Some(1),
+            expected.to_string(),
+            String::new(),
+            contents.map(str::to_string)
+        )
+    );
+}
+
+#[test]
+fn diff_succeeds_when_nothing_can_be_fixed() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("notes.org"), "* A\n\ntext\n** B\n").unwrap();
+
+    let output = run_linter_in(dir.path(), &["--diff", "notes.org"]);
+
+    assert_eq!(
+        (output.status.code(), stdout_of(&output)),
+        (Some(0), String::new())
+    );
+}
+
+#[test]
+fn diff_leaves_out_mixed_line_endings_that_fix_would_keep() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("notes.org"), "* A\r\n\ntext\r\n").unwrap();
+
+    let output = run_linter_in(dir.path(), &["--diff", "notes.org"]);
+
+    assert_eq!(
+        (output.status.code(), stdout_of(&output)),
+        (Some(0), String::new())
+    );
+}
+
+#[test]
+fn diff_goes_on_after_a_file_that_cannot_be_read() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("binary.org"), [0xFF, 0xFE]).unwrap();
+    fs::write(dir.path().join("notes.org"), "* A \n").unwrap();
+
+    let output = run_linter_in(dir.path(), &["--diff", "binary.org", "notes.org"]);
+
+    assert_eq!(
+        (output.status.code(), stdout_of(&output)),
+        (
+            Some(2),
+            "--- notes.org\n+++ notes.org\n@@ -1 +1 @@\n-* A \n+* A\n".to_string()
+        )
+    );
+}
+
+#[test]
+fn diff_shows_the_titles_that_fix_would_fetch() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/page", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        answer_with_title(stream);
+    });
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("notes.org"), format!("* H\n\n{url}\n")).unwrap();
+
+    let output = run_linter_in(dir.path(), &["--diff", "--fetch-titles", "notes.org"]);
+
+    assert_eq!(
+        stdout_of(&output),
+        format!(
+            "--- notes.org\n+++ notes.org\n\
+             @@ -1,3 +1,3 @@\n * H\n \n-{url}\n+[[{url}][My page]]\n"
+        )
+    );
 }

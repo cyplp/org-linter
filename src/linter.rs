@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,6 +17,7 @@ use crate::{
         all_rules, fix_all, fixable_bare_urls, OfflineTitleResolver, Rule, RulePorts, RuleSettings,
         TitleResolver, BARE_URL_ID, NOQA_USAGE_ID,
     },
+    unified_diff::unified_diff,
     violation::Violation,
 };
 
@@ -196,16 +198,50 @@ pub fn prefetch_titles(paths: &[PathBuf], options: &LintOptions) {
     options.title_resolver.prefetch(&urls);
 }
 
+/// What the fixes make of the text of a file.
+struct FixedText {
+    original: String,
+    fixed: String,
+    fix_count: usize,
+}
+
+/// Apply the enabled fixable rules to the text of a file, left as it is.
+fn fixed_text(path: &Path, options: &LintOptions) -> Result<FixedText, FileError> {
+    let original = fs::read_to_string(path).map_err(FileError::Read)?;
+    let mut doc = Document::from_content(&original);
+    let fix_count = fix_all(&options.enabled_rules(path), &mut doc);
+
+    Ok(FixedText {
+        original,
+        fixed: doc.content(),
+        fix_count,
+    })
+}
+
 /// Apply selected fixable rules to a file and write it back if changed.
 /// Returns the number of fixes applied.
 pub fn fix_file(path: &Path, options: &LintOptions) -> Result<usize, FileError> {
-    let mut doc = Document::from_path(path).map_err(FileError::Read)?;
-    let total = fix_all(&options.enabled_rules(path), &mut doc);
+    let text = fixed_text(path, options)?;
 
-    if total > 0 {
-        replace_content(path, &doc.content()).map_err(FileError::Write)?;
+    if text.fix_count > 0 {
+        replace_content(path, &text.fixed).map_err(FileError::Write)?;
     }
-    Ok(total)
+    Ok(text.fix_count)
+}
+
+/// The changes that [`fix_file`] would make to a file, as a unified diff:
+/// empty if there is nothing to fix. The file is not modified.
+pub fn diff_file(path: &Path, options: &LintOptions) -> Result<String, FileError> {
+    let text = fixed_text(path, options)?;
+
+    // Without any fix, the file would not be written: its line endings, when
+    // it mixes them, would stay as they are.
+    if text.fix_count == 0 {
+        return Ok(String::new());
+    }
+
+    let path_name = path.display().to_string();
+    Ok(unified_diff(&path_name, &text.original, &text.fixed))
 }
 
 /// Add `# noqa` comments silencing the violations of the selected rules
@@ -371,7 +407,6 @@ fn merge_into_directive(line: &str, marker: &str, rule_ids: &BTreeSet<String>) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
     use std::sync::Mutex;
     use tempfile::TempDir;
 
